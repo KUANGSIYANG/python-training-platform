@@ -129,12 +129,20 @@ body.workbench { --bg:#1f1f1f; --surface:#1f1f1f; --surface-soft:#252526; --ink:
 .workbench .code-input:focus { box-shadow:inset 0 0 0 1px #3e3e3e; }
 .workbench .code-input { position:relative; z-index:2; color:transparent; -webkit-text-fill-color:transparent; background:transparent; }
 .workbench .code-input::selection { background:#264f78; -webkit-text-fill-color:transparent; }
-.code-highlight { position:absolute; z-index:1; pointer-events:none; top:0; left:57px; margin:0; padding:16px 24px 16px 5px; font:14px/24px "Cascadia Code",Consolas,"SFMono-Regular",monospace; white-space:pre; overflow:hidden; tab-size:4; color:#d4d4d4; border:0; box-sizing:border-box; }
+.code-highlight { position:absolute; z-index:1; pointer-events:none; top:0; left:57px; margin:0; padding:16px 24px 16px 5px; font:14px/24px "Cascadia Code",Consolas,"SFMono-Regular",monospace; white-space:pre; overflow:hidden; tab-size:4; color:#b8c7d3; border:0; box-sizing:border-box; }
 .syntax-keyword { color:#c586c0; }
 .syntax-string { color:#ce9178; }
 .syntax-number { color:#b5cea8; }
 .syntax-comment { color:#7eab67; }
 .syntax-function { color:#dcdcaa; }
+.syntax-variable { color:#9cdcfe; }
+.syntax-constant { color:#4fc1ff; }
+.syntax-class { color:#4ec9b0; }
+.syntax-operator { color:#d7ba7d; }
+.syntax-punctuation { color:#9aa7b0; }
+.syntax-decorator { color:#dcdcaa; }
+.syntax-self { color:#569cd6; font-style:italic; }
+.syntax-preprocessor { color:#c586c0; }
 .workbench .editor-footnote { background:#1f1f1f; color:#909090; border-color:#303030; font-size:11px; padding:7px 15px; }
 .workbench .editor-actions { background:#202020; padding:10px 15px; }
 .workbench .custom-toggle { color:#b6b6b6; font-size:12px; }

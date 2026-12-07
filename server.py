@@ -9,6 +9,7 @@ import importlib.metadata
 import importlib.util
 import json
 import mimetypes
+import os
 from pathlib import Path
 import re
 import shutil
@@ -17,11 +18,19 @@ import sys
 import threading
 from urllib.parse import urlsplit, unquote, parse_qs
 
-from runner import execute, EXECUTION_TIMEOUT, MAX_CODE_BYTES
+from runner import execute, EXECUTION_TIMEOUT, MAX_CODE_BYTES, MAX_STDOUT_CHARS
 
 ROOT = Path(__file__).resolve().parent
-MAX_BODY_BYTES = 128 * 1024
+MAX_BODY_BYTES = 256 * 1024
 MAX_CONCURRENT_RUNS = 2
+# Windows' registry maps .svg to "image/svg", which browsers reject as an image.
+# Spell out the types the page relies on instead of trusting mimetypes there.
+STATIC_CONTENT_TYPES = {
+    ".css": "text/css", ".html": "text/html", ".js": "text/javascript",
+    ".json": "application/json", ".map": "application/json", ".md": "text/markdown",
+    ".svg": "image/svg+xml", ".ico": "image/x-icon", ".png": "image/png",
+    ".woff2": "font/woff2",
+}
 DEMO_ITEMS = [
     {"id": 1, "name": "Python 笔记本", "price": 18.5, "stock": 12},
     {"id": 2, "name": "算法练习册", "price": 32.0, "stock": 0},
@@ -46,6 +55,7 @@ def load_problems():
 
 @lru_cache(maxsize=1)
 def dependency_info():
+    from scratchpad_runners import scratchpad_capabilities
     dependencies = {}
     for name, distribution in (("numpy", "numpy"), ("pandas", "pandas"),
                                ("matplotlib", "matplotlib"), ("sklearn", "scikit-learn")):
@@ -65,6 +75,7 @@ def dependency_info():
             node = None
     dependencies["node"] = {"available": bool(node), "version": node_version}
     return {"python": sys.version.split()[0], "dependencies": dependencies,
+            "scratchpad_languages": scratchpad_capabilities(),
             "execution_timeout": EXECUTION_TIMEOUT, "sqlite": __import__("sqlite3").sqlite_version,
             "languages": ["python", "sql", "javascript"],
             'execution_modes': ['function', 'stdin'], 'acm_output_comparison': 'tokens',
@@ -84,7 +95,9 @@ def parse_json(text):
 
 class LearningServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Windows interprets SO_REUSEADDR as "let another process share this port",
+    # so keeping it on can silently run two copies of the platform on 8765.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, address, problems=None):
         if address[0] != "127.0.0.1":
@@ -92,6 +105,7 @@ class LearningServer(ThreadingHTTPServer):
         self.problems = load_problems() if problems is None else problems
         self.problem_map = {p["id"]: p for p in self.problems}
         self.run_slots = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
+        self.ai_slots = threading.BoundedSemaphore(2)
         super().__init__(address, Handler)
 
 
@@ -117,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cache-Control", "no-store" if content_type.startswith("application/json") else "no-cache")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
@@ -126,6 +140,19 @@ class Handler(BaseHTTPRequestHandler):
     def fail(self, status, message):
         self.reply(status, {"error": {"type": "RequestError", "message": message, "line": None,
                                       "hint": "检查请求内容后重试。", "traceback": ""}})
+
+    def _discard_body(self):
+        """Read a rejected request body so closing the socket does not reset the client."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except (TypeError, ValueError):
+            return
+        if not 0 < length <= MAX_BODY_BYTES:
+            return
+        try:
+            self.rfile.read(length)
+        except (OSError, ValueError):
+            pass
 
     def local_request(self, check_origin=False):
         port = self.server.server_port
@@ -174,6 +201,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/meta":
             self.reply(200, dependency_info())
             return
+        if path == "/api/ai/status":
+            from deepseek_service import key_configured
+            self.reply(200, {"configured": key_configured()})
+            return
+        if path == "/api/ai/solved":
+            from deepseek_service import list_solved
+            self.reply(200, list_solved())
+            return
+        solved_match = re.fullmatch(r"/api/ai/solved/([0-9a-f]{64})", path)
+        if solved_match:
+            from deepseek_service import DeepSeekError, get_solved
+            try:
+                self.reply(200, get_solved(solved_match.group(1)))
+            except DeepSeekError as exc:
+                self.fail(exc.status, str(exc))
+            return
         if path == "/api/problems":
             excluded = {"tests", "solution", "explanation", "hints", "concept", "starter"}
             problems = [{k: v for k, v in p.items() if k not in excluded} for p in self.server.problems]
@@ -205,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
         if not candidate.is_relative_to(static) or not candidate.is_file():
             self.fail(404, "页面或文件不存在。")
             return
-        mime = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
+        mime = STATIC_CONTENT_TYPES.get(candidate.suffix.lower()) or mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
         if candidate.suffix == ".js":
             mime = "text/javascript"
         if mime.startswith("text/"):
@@ -220,12 +263,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.local_request(check_origin=True):
+            self._discard_body()
             return
         endpoint = urlsplit(self.path).path
-        if endpoint not in {"/api/run", "/api/demo/echo"}:
+        if endpoint not in {"/api/run", "/api/scratchpad", "/api/scratchpad/files",
+                            "/api/demo/echo", "/api/ai/translate", "/api/ai/hint",
+                            "/api/ai/evaluate", "/api/ai/ask", "/api/ai/solve"}:
+            self._discard_body()
             self.fail(404, "接口不存在。")
             return
         if self.headers.get_content_type() != "application/json":
+            self._discard_body()
             self.fail(400, "请求必须使用 application/json 格式。")
             return
         if self.headers.get("Transfer-Encoding"):
@@ -248,6 +296,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self.fail(400, "请求应是 JSON 对象。")
+            return
+        if endpoint == "/api/scratchpad":
+            self.run_scratchpad(payload)
+            return
+        if endpoint == "/api/scratchpad/files":
+            self.run_scratchpad_files(payload)
+            return
+        if endpoint in {"/api/ai/translate", "/api/ai/hint", "/api/ai/evaluate",
+                        "/api/ai/ask", "/api/ai/solve"}:
+            self.run_ai(endpoint, payload)
             return
         problem_id, code, mode = payload.get("problem_id"), payload.get("code"), payload.get("mode", "run")
         if type(problem_id) is not int:
@@ -307,6 +365,144 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
         finally:
             self.server.run_slots.release()
+
+    def run_scratchpad(self, payload):
+        """Run one learner-supplied case without touching the local question bank."""
+        code = payload.get("code")
+        try:
+            valid_code = isinstance(code, str) and bool(code.strip()) and len(code.encode("utf-8")) <= MAX_CODE_BYTES
+        except UnicodeError:
+            valid_code = False
+        if not valid_code:
+            self.fail(400, f"请填写代码，且代码不得超过 {MAX_CODE_BYTES // 1024} KB。")
+            return
+        language = payload.get("language", "python")
+        execution_mode = payload.get("execution_mode", "function")
+        mode = payload.get("mode", "run")
+        supported_modes = {"python": {"function", "stdin"}, "javascript": {"function", "stdin"},
+                           "typescript": {"function", "stdin"}, "go": {"stdin"},
+                           "c": {"stdin"}, "sql": {"function"}}
+        if (not isinstance(language, str) or language not in supported_modes
+                or not isinstance(execution_mode, str) or execution_mode not in supported_modes[language]
+                or not isinstance(mode, str) or mode not in {"run", "trace"}):
+            self.fail(400, "语言、运行方式或操作模式不受支持。")
+            return
+        if mode == "trace" and language != "python":
+            self.fail(400, "逐步观察目前仅支持 Python。")
+            return
+        has_expected = "expected" in payload
+        if "setup_sql" in payload and language != "sql":
+            self.fail(400, "setup_sql 仅用于 SQL 模式。")
+            return
+        if language == "sql":
+            setup_sql = payload.get("setup_sql", "")
+            if not isinstance(setup_sql, str) or len(setup_sql.encode("utf-8")) > 64 * 1024:
+                self.fail(400, "setup_sql 必须是字符串，且不能超过 64 KB。")
+                return
+        if execution_mode == "stdin":
+            if "args" in payload:
+                self.fail(400, "标准输入脚本请使用 stdin，不要传入 args。")
+                return
+            stdin = payload.get("stdin")
+            if not isinstance(stdin, str) or len(stdin.encode("utf-8")) > 64 * 1024:
+                self.fail(400, "stdin 必须是字符串，且不能超过 64 KB。")
+                return
+            if has_expected and (not isinstance(payload["expected"], str) or len(payload["expected"]) > MAX_STDOUT_CHARS):
+                self.fail(400, f"标准输出预期必须是字符串，且不能超过 {MAX_STDOUT_CHARS} 字符。")
+                return
+            case = {"stdin": stdin, "expected": payload.get("expected")}
+        else:
+            if "stdin" in payload:
+                self.fail(400, "函数模式请使用 args，不要传入 stdin。")
+                return
+            args = payload.get("args", [])
+            if not isinstance(args, list):
+                self.fail(400, "args 必须是参数数组。")
+                return
+            if len(json.dumps(args, ensure_ascii=False).encode("utf-8")) > 64 * 1024:
+                self.fail(400, "args 不能超过 64 KB。")
+                return
+            if has_expected and len(json.dumps(payload["expected"], ensure_ascii=False).encode("utf-8")) > 64 * 1024:
+                self.fail(400, "expected 不能超过 64 KB。")
+                return
+            case = {"args": args, "expected": payload.get("expected")}
+            if language == "sql":
+                case["setup_sql"] = setup_sql
+        if not has_expected:
+            case["custom"] = True
+        if not self.server.run_slots.acquire(blocking=False):
+            self.fail(429, "已有两份代码正在运行，请稍后重试。")
+            return
+        try:
+            if language == "python" or (language == "javascript" and execution_mode == "function"):
+                result = execute(code, [case], mode, language=language, execution_mode=execution_mode)
+            else:
+                from scratchpad_runners import execute_scratchpad_language
+                result = execute_scratchpad_language(code, case, mode, language, execution_mode)
+            if result["status"] == "accepted":
+                result["status"] = "matched" if has_expected else "executed"
+            elif result["status"] == "wrong_answer":
+                result["status"] = "mismatch"
+            result["comparison_source"] = "user" if has_expected else "none"
+            self.reply(200, result)
+        except Exception:
+            self.fail(500, "执行服务暂时出错，请重试或重新启动平台。")
+            traceback = __import__("traceback")
+            traceback.print_exc()
+        finally:
+            self.server.run_slots.release()
+
+    def run_scratchpad_files(self, payload):
+        """Run a learner's small multi-file project, e.g. main.py + main_test.py."""
+        from scratchpad_runners import FILE_SUFFIXES, execute_files
+        language = payload.get("language", "python")
+        if not isinstance(language, str) or language not in FILE_SUFFIXES:
+            self.fail(400, "多文件运行目前支持 Python、JavaScript 和 TypeScript。")
+            return
+        stdin = payload.get("stdin", "")
+        expected = payload.get("expected") if "expected" in payload else None
+        if not self.server.run_slots.acquire(blocking=False):
+            self.fail(429, "已有两份代码正在运行，请稍后重试。")
+            return
+        try:
+            result = execute_files(payload.get("files"), payload.get("entry"),
+                                   stdin=stdin, expected=expected, language=language)
+            self.reply(200, result)
+        except ValueError as exc:
+            self.fail(400, str(exc))
+        except Exception:
+            self.fail(500, "执行服务暂时出错，请重试或重新启动平台。")
+            traceback = __import__("traceback")
+            traceback.print_exc()
+        finally:
+            self.server.run_slots.release()
+
+    def run_ai(self, endpoint, payload):
+        """Call DeepSeek for learner-supplied text; keep the key server-side."""
+        from deepseek_service import (DeepSeekError, answer_question, evaluate_answer,
+                                      hint_for_problem, key_configured, solve_problem,
+                                      translate_problem)
+        if not key_configured():
+            self.fail(503, "DeepSeek 密钥尚未配置或无法读取。")
+            return
+        if not self.server.ai_slots.acquire(blocking=False):
+            self.fail(429, "已有两项 AI 请求正在处理，请稍后重试。")
+            return
+        try:
+            action = {"/api/ai/translate": translate_problem,
+                      "/api/ai/hint": hint_for_problem,
+                      "/api/ai/evaluate": evaluate_answer,
+                      "/api/ai/ask": answer_question,
+                      "/api/ai/solve": solve_problem}[endpoint]
+            self.reply(200, action(payload))
+        except DeepSeekError as exc:
+            self.fail(exc.status, str(exc))
+        except Exception:
+            # Unexpected errors may contain upstream request headers. Never log
+            # or return their text because it could include the bearer token.
+            self.fail(500, "AI 服务暂时出错，请稍后重试。")
+        finally:
+            self.server.ai_slots.release()
 
 
 def main():

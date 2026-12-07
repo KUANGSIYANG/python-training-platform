@@ -3,3 +3,5 @@ numpy>=1.24,<3
 pandas>=1.5,<4
 matplotlib>=3.6,<4
 scikit-learn>=1.1,<2
+# Only needed when a multi-file test file uses pytest (import pytest / def test_).
+pytest>=7

@@ -52,16 +52,288 @@ def main():
                 expect(page.locator('.result-summary')).to_be_visible(timeout=25000)
                 expect(page.locator('#toolbar-submit')).to_be_enabled(timeout=25000)
 
+            # Exercise the AI workbench without spending tokens or depending on
+            # an external account. The local scratchpad request below is real.
+            mock_record_id = 'a' * 64
+            mock_record = {
+                'id': mock_record_id,
+                'title': 'Double a number',
+                'english_prompt': 'Double a number with solve(x).\n\n## Requirements\n- Return x * 2.\n- Handle negative numbers.\n\nExample:\n```python\nsolve(3)  # 6\n```',
+                'chinese_translation': '用 solve(x) 将数字加倍。',
+                'initial_code': 'def solve(x):\n    pass',
+                'answer_code': 'def solve(x):\n    return x * 2',
+                'language': 'python',
+            }
+            ai_requests = []
+            saved = {'value': False}
+
+            def ai_response(route, payload):
+                route.fulfill(status=200, content_type='application/json', body=json.dumps(payload, ensure_ascii=False))
+
+            def ai_translate(route):
+                ai_requests.append(('translate', route.request.post_data_json))
+                ai_response(route, {'translation': mock_record['chinese_translation']})
+
+            def ai_hint(route):
+                ai_requests.append(('hint', route.request.post_data_json))
+                ai_response(route, {'hint': '先考虑 x 与 2 的关系。'})
+
+            def ai_evaluate(route):
+                ai_requests.append(('evaluate', route.request.post_data_json))
+                saved['value'] = True
+                ai_response(route, {'verdict': 'correct', 'explanation': '示例和边界条件符合题意。',
+                                    'issues': [], 'suggestions': [], 'translation': mock_record['chinese_translation'],
+                                    'saved_id': mock_record_id})
+
+            def ai_solved(route):
+                if route.request.url.endswith('/api/ai/solved'):
+                    items = [{'id': mock_record_id, 'title': mock_record['title']}] if saved['value'] else []
+                    ai_response(route, {'items': items})
+                else:
+                    ai_response(route, mock_record)
+
+            ask_requests = []
+
+            def ai_ask(route):
+                ask_requests.append(route.request.post_data_json)
+                ai_response(route, {'answer': '用 **f-string** 更直观：`f"{x}"`。\n\n- 可读性更好\n- 少写拼接'})
+
+            solve_requests = []
+
+            def ai_solve(route):
+                solve_requests.append(route.request.post_data_json)
+                ai_response(route, {'code': 'def solve(x):\n    return x + x\n',
+                                    'explanation': '用加法实现两倍。', 'file': 'main.py',
+                                    'language': 'python', 'execution_mode': 'function'})
+
+            page.route('**/api/ai/status', lambda route: ai_response(route, {'configured': True}))
+            page.route('**/api/ai/translate', ai_translate)
+            page.route('**/api/ai/hint', ai_hint)
+            page.route('**/api/ai/evaluate', ai_evaluate)
+            page.route('**/api/ai/ask', ai_ask)
+            page.route('**/api/ai/solve', ai_solve)
+            page.route('**/api/ai/solved*', ai_solved)
+            page.route('**/api/ai/solved/**', ai_solved)
+
+            page.goto(base + '/')
+            expect(page.locator('#ai-english-input')).to_be_visible(timeout=20000)
+            assert page.locator('iframe').count() == 0
+            assert page.locator('#ai-language option').count() == 6
+            assert page.locator('#legacy-nav').evaluate('(element) => !element.open')
+            page.locator('#ai-english-input').fill(mock_record['english_prompt'])
+            page.locator('#ai-original-input').fill(mock_record['initial_code'])
+            page.locator('#ai-language').select_option('python')
+            page.locator('#ai-mode').select_option('function')
+            page.locator('#ai-start').click()
+            expect(page.locator('#ai-code-editor')).to_have_value(mock_record['initial_code'])
+            expect(page.locator('.ai-file-tab .ai-file-name')).to_have_text(['main.py', 'main_test.py'])
+            expect(page.locator('#ai-highlight .syntax-keyword').first).to_have_text('def')
+            keyword_color = page.locator('#ai-highlight .syntax-keyword').first.evaluate('(element) => getComputedStyle(element).color')
+            base_color = page.locator('#ai-highlight').evaluate('(element) => getComputedStyle(element).color')
+            assert keyword_color != base_color
+            expect(page.locator('#ai-highlight .syntax-variable').first).to_have_text('x')
+            variable_color = page.locator('#ai-highlight .syntax-variable').first.evaluate('(element) => getComputedStyle(element).color')
+            assert variable_color != base_color
+            expect(page.locator('#ai-highlight .syntax-function').first).to_have_text('solve')
+            expect(page.locator('#ai-prompt-formatted h3').first).to_contain_text('Requirements')
+            expect(page.locator('#ai-prompt-formatted li')).to_have_count(2)
+            expect(page.locator('#ai-prompt-formatted pre code')).to_contain_text('solve(3)  # 6')
+            page.locator('#ai-code-editor').fill(mock_record['answer_code'])
+            expect(page.locator('#ai-highlight .syntax-operator').first).to_have_text('*')
+            operator_color = page.locator('#ai-highlight .syntax-operator').first.evaluate('(element) => getComputedStyle(element).color')
+            assert operator_color != base_color
+            punctuation_color = page.locator('#ai-highlight .syntax-punctuation').first.evaluate('(element) => getComputedStyle(element).color')
+            assert punctuation_color != base_color
+            page.locator('.ai-test-inputs summary').click()
+            page.locator('#ai-input').fill('[3]')
+            page.locator('#ai-expected').fill('6')
+            page.locator('#ai-compare').check()
+            page.locator('#ai-run').click()
+            expect(page.locator('#ai-local-result')).to_contain_text('与你填写的预期一致', timeout=25000)
+            page.locator('#ai-code-editor').fill('def solve(x):\n    return (')
+            page.locator('#ai-run').click()
+            expect(page.locator('#ai-local-result')).to_contain_text('语法错误', timeout=25000)
+            expect(page.locator('#ai-line-numbers .ai-error-gutter')).to_have_text('2')
+            expect(page.locator('#ai-highlight .ai-error-line')).to_have_count(1)
+            page.locator('#ai-code-editor').fill(mock_record['answer_code'])
+            expect(page.locator('#ai-line-numbers .ai-error-gutter')).to_have_count(0)
+            expect(page.locator('#ai-highlight .ai-error-line')).to_have_count(0)
+            stale_runs = []
+            page.route('**/api/scratchpad', lambda route: stale_runs.append(route))
+            page.locator('#ai-run').click()
+            page.wait_for_timeout(50)
+            assert len(stale_runs) == 1
+            page.locator('#ai-code-editor').fill('def solve(x):\n    return x * 3')
+            expect(page.locator('#ai-local-result')).to_contain_text('测试条件或代码已修改，请重新本地运行。')
+            ai_response(stale_runs[0], {'status': 'executed', 'cases': [{'actual': 'STALE MARKER'}]})
+            page.wait_for_timeout(100)
+            expect(page.locator('#ai-local-result')).not_to_contain_text('STALE MARKER')
+            expect(page.locator('#ai-local-result')).to_contain_text('测试条件或代码已修改，请重新本地运行。')
+            page.unroute('**/api/scratchpad')
+            page.locator('#ai-code-editor').fill(mock_record['answer_code'])
+            page.reload()
+            expect(page.locator('#ai-code-editor')).to_have_value(mock_record['answer_code'])
+            ai_drafts = page.evaluate('JSON.parse(localStorage.getItem("pystep.ai.workspace.v1")).drafts')
+            assert ai_drafts[0]['initialCode'] == mock_record['initial_code']
+            assert ai_drafts[0]['englishPrompt'] == mock_record['english_prompt']
+            assert ai_drafts[0]['mode'] == 'function'
+            expect(page.locator('.ai-editor-filebar')).to_contain_text('solve 函数')
+            assert [item['name'] for item in ai_drafts[0]['files']] == ['main.py', 'main_test.py']
+            # Multi-file run: main_test.py imports the solution and prints a value.
+            page.locator('[data-ai-file="1"] .ai-file-name').click()
+            page.locator('#ai-code-editor').fill('from main import solve\nprint(solve(3))\n')
+            page.locator('[data-ai-file="0"] .ai-file-name').click()
+            expect(page.locator('#ai-code-editor')).to_have_value(mock_record['answer_code'])
+            page.locator('#ai-run').click()
+            expect(page.locator('#ai-local-result')).to_contain_text('退出码 0', timeout=25000)
+            expect(page.locator('#ai-local-result')).to_contain_text('6')
+            page.locator('[data-ai-tab="translation"]').click()
+            page.locator('#ai-translate').click()
+            expect(page.locator('.ai-readable')).to_contain_text(mock_record['chinese_translation'])
+            page.locator('[data-ai-tab="hints"]').click()
+            page.locator('#ai-hint').click()
+            expect(page.locator('.ai-hint')).to_contain_text('先考虑 x 与 2 的关系。')
+            page.locator('#ai-submit').click()
+            expect(page.locator('#ai-eval-result')).to_contain_text('AI 评估通过')
+            expect(page.locator('#ai-solved-select option')).to_have_count(2)
+            assert [name for name, _ in ai_requests] == ['translate', 'hint', 'evaluate']
+            assert ai_requests[-1][1]['initial_code'] == mock_record['initial_code']
+            assert ai_requests[-1][1]['answer_code'] == mock_record['answer_code']
+            assert ai_requests[-1][1]['test_code'] == 'from main import solve\nprint(solve(3))\n'
+            assert [item['name'] for item in ai_requests[-1][1]['files']] == ['main.py', 'main_test.py']
+            page.locator('#ask-toggle').click()
+            expect(page.locator('#ask-panel')).to_be_visible()
+            assert page.locator('#ask-toggle').get_attribute('aria-expanded') == 'true'
+            assert page.evaluate("getComputedStyle(document.querySelector('#ask-dock')).position") == 'fixed'
+            page.locator('#ask-input').fill('这里为什么用 f-string？')
+            page.locator('#ask-send').click()
+            expect(page.locator('#ask-answer')).to_contain_text('f-string')
+            expect(page.locator('#ask-answer strong')).to_have_text('f-string')
+            expect(page.locator('#ask-answer code')).to_have_text('f"{x}"')
+            expect(page.locator('#ask-answer li')).to_have_count(2)
+            assert ask_requests[-1]['question'] == '这里为什么用 f-string？'
+            assert ask_requests[-1]['context']['code'].startswith('def solve')
+            assert ask_requests[-1]['context']['file'] == 'main.py'
+            page.locator('#ask-close').click()
+            expect(page.locator('#ask-panel')).to_be_hidden()
+            page.locator('#ai-solved-select').select_option(mock_record_id)
+            page.locator('#ai-open-solved').click()
+            expect(page.locator('.ai-saved-answer')).to_contain_text('return x * 2')
+            expect(page.locator('#ai-prompt-formatted h3').first).to_contain_text('Requirements')
+            expect(page.locator('.ai-problem-content')).to_contain_text(mock_record['initial_code'])
+            page.locator('#ai-close-record').click()
+            completion_prefix = 'def solve(x):\n    ret'
+            page.locator('#ai-code-editor').fill(completion_prefix)
+            expect(page.locator('#ai-completions')).to_be_visible()
+            expect(page.locator('#ai-completions [role="option"]').first).to_contain_text('return')
+            page.locator('#ai-code-editor').press('Tab')
+            expect(page.locator('#ai-code-editor')).to_have_value('def solve(x):\n    return')
+            page.locator('#ai-code-editor').fill(completion_prefix)
+            expect(page.locator('#ai-completions')).to_be_visible()
+            page.locator('#ai-code-editor').press('Enter')
+            expect(page.locator('#ai-code-editor')).to_have_value('def solve(x):\n    return')
+            page.locator('#ai-code-editor').fill(completion_prefix)
+            expect(page.locator('#ai-completions')).to_be_visible()
+            page.locator('#ai-code-editor').press('Escape')
+            expect(page.locator('#ai-completions')).to_be_hidden()
+            expect(page.locator('#ai-code-editor')).to_have_value(completion_prefix)
+            page.locator('#ai-code-editor').fill(mock_record['answer_code'])
+            original_draft_id = page.locator('#ai-draft-select').input_value()
+            leading_newline_code = '\n\nprint(1)\n'
+            page.locator('#ai-new').click()
+            page.locator('#ai-english-input').fill('Whitespace preservation')
+            page.locator('#ai-original-input').fill(leading_newline_code)
+            page.locator('#ai-language').select_option('python')
+            page.locator('#ai-mode').select_option('stdin')
+            page.locator('#ai-start').click()
+            expect(page.locator('#ai-code-editor')).to_have_value(leading_newline_code)
+            whitespace_draft_id = page.locator('#ai-draft-select').input_value()
+            page.reload()
+            expect(page.locator('#ai-code-editor')).to_have_value(leading_newline_code)
+            exact_initial = page.evaluate('''id => JSON.parse(localStorage.getItem("pystep.ai.workspace.v1"))
+                .drafts.find(draft => draft.id === id).initialCode''', whitespace_draft_id)
+            assert exact_initial == leading_newline_code
+            page.locator('#ai-draft-select').select_option(original_draft_id)
+            expect(page.locator('#ai-code-editor')).to_have_value(mock_record['answer_code'])
+            page.locator('#ai-solve').click()
+            expect(page.locator('#ai-code-editor')).to_have_value('def solve(x):\n    return x + x\n')
+            expect(page.locator('#ai-local-result')).to_contain_text('AI 已把答案填入 main.py')
+            expect(page.locator('.ai-assisted-tag')).to_be_visible()
+            assert solve_requests[-1]['current_code'] == mock_record['answer_code']
+            assert solve_requests[-1]['initial_code'] == mock_record['initial_code']
+            assert solve_requests[-1]['solution_file'] == 'main.py'
+            page.locator('#ai-code-editor').fill(mock_record['answer_code'])
+            page.screenshot(path=str(ARTIFACTS / 'ai-workbench.png'), full_page=True)
+
+            play_state = page.evaluate('JSON.parse(localStorage.getItem("pystep.play.v1"))')
+            assert play_state['quests'] == {'solve': True, 'run': True, 'ask': True}, play_state
             navigate('home', '.home-credit')
             expect(page.locator('#nav-total')).to_have_text(str(len(server.problems)))
             expect(page.locator('.home-credit')).to_have_text('Contributed by ksy')
             assert state()['notes']['1'] == '旧版笔记'
+            expect(page.locator('#daily-card')).to_be_visible()
+            expect(page.locator('.dash-continue')).to_be_visible()
+            expect(page.locator('.dash-daily')).to_be_visible()
+            expect(page.locator('.dash-weekly')).to_be_visible()
+            expect(page.locator('.difficulty-strip')).to_be_visible()
+            assert page.evaluate("document.documentElement.classList.contains('motion-ready')")
+            assert page.locator('.ambient-layer').count() == 1
+            assert page.locator('.scroll-progress').count() == 1
+            page.locator('.dash-daily .button').click()
+            page.wait_for_selector('#code-editor')
+            expect(page.locator('.daily-tag')).to_be_visible()
+            navigate('home', '.home-credit')
+            expect(page.locator('#play-badge')).to_have_text('3/3')
+            before_xp = page.evaluate('window.PyStepAdventure.getStatus().xp')
+            page.locator('#daily-card [data-play-action="chest"]').click()
+            expect(page.locator('#play-badge')).to_have_text('✓')
+            play_after = page.evaluate('JSON.parse(localStorage.getItem("pystep.play.v1"))')
+            assert play_after['chest'] is True
+            assert page.evaluate('window.PyStepAdventure.getStatus().xp') >= before_xp + 60
+            page.locator('#play-trigger').click()
+            expect(page.locator('#play-dialog')).to_be_visible()
+            page.locator('[data-play-tab="quiz"]').click()
+            page.locator('[data-play-action="quiz-start"]').click()
+            expect(page.locator('.quiz-question')).to_be_visible()
+            page.locator('.quiz-option').first.click()
+            expect(page.locator('.quiz-feedback')).to_be_visible()
+            page.locator('[data-play-tab="achievements"]').click()
+            expect(page.locator('.achievement')).to_have_count(10)
+            page.locator('[data-play-action="close"]').click()
+            page.keyboard.type('pystep')
+            for key in ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a']:
+                page.keyboard.press(key)
+            page.wait_for_timeout(250)
+            expect(page.locator('.egg-dragon')).to_be_visible()
+            page.locator('[data-egg="star"]').click()
+            page.wait_for_timeout(350)
+            eggs = page.evaluate('JSON.parse(localStorage.getItem("pystep.play.v1")).eggs')
+            assert eggs == {'konami': True, 'name': True, 'star': True}, eggs
+            page.locator('#play-trigger').click()
+            page.locator('[data-play-tab="achievements"]').click()
+            expect(page.locator('.achievement')).to_have_count(10)
+            page.locator('[data-play-action="close"]').click()
+            page.screenshot(path=str(ARTIFACTS / 'daily-rewards.png'), full_page=False)
             page.screenshot(path=str(ARTIFACTS / 'home.png'), full_page=True)
             navigate('roadmap', '.stage-card')
             page.screenshot(path=str(ARTIFACTS / 'roadmap.png'), full_page=True)
 
+            navigate('problems', '#problem-list')
+            expect(page.locator('.catalog-continue')).to_be_visible()
+            expect(page.locator('.catalog-daily')).to_be_visible()
+            expect(page.locator('#result-count')).to_contain_text('已显示 40 道')
+            expect(page.locator('.chapter-progress')).to_have_count(len({p['chapter'] for p in server.problems}) + 1)
+            page.locator('#filter-sort').select_option('difficulty')
+            rows_before = page.locator('.problem-row').count()
+            page.locator('#load-more').click()
+            assert page.locator('.problem-row').count() > rows_before
+            page.locator('#clear-filters').click()
+
             navigate('problem/1', '#code-editor')
             expect(page.locator('#code-editor')).to_have_value(server.problem_map[1]['solution'])
+            page.locator('#toolbar-ask').click() if page.locator('#ask-panel').is_hidden() else None
+            expect(page.locator('#ask-panel')).to_be_visible()
+            page.locator('#ask-close').click()
             submit('def solve(:\n    pass')
             expect(page.locator('#result-body')).to_contain_text('第 1 行')
             submit(server.problem_map[1]['solution'])
@@ -186,18 +458,30 @@ def main():
             assert state()['submissions'] == []
             page.unroute('**/api/run')
 
+            expect(page.locator('#toast')).not_to_have_class(__import__('re').compile('.*visible.*'), timeout=10000)
+            navigate('problem/1', '#code-editor')
+            page.locator('#code-editor').fill(server.problem_map[1]['solution'])
+            page.locator('#toolbar-submit').click()
+            expect(page.locator('.result-summary')).to_be_visible(timeout=30000)
+            expect(page.locator('.problem-history')).to_be_visible()
             page.set_viewport_size({'width': 390, 'height': 844})
-            for route, selector in [('home', '.home-credit'), ('roadmap', '.stage-card'),
+            for route, selector in [('ai', '#ai-code-editor'), ('home', '.home-credit'), ('roadmap', '.stage-card'),
                                     ('problems', '#problem-list'), ('training', '#training-preset'),
                                     ('history', '.history-list'), ('problem/361', '#code-editor')]:
                 navigate(route, selector)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), f'Horizontal overflow: {route}'
+                if route == 'ai':
+                    page.screenshot(path=str(ARTIFACTS / 'ai-mobile-editor.png'), full_page=True)
+                    page.locator('#ai-new').click()
+                    expect(page.locator('#ai-english-input')).to_be_visible()
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'Horizontal overflow: new AI question'
+                    page.screenshot(path=str(ARTIFACTS / 'ai-mobile.png'), full_page=True)
                 if route == 'problem/361':
                     page.screenshot(path=str(ARTIFACTS / 'mobile-workbench.png'), full_page=True)
             assert not errors, '\n'.join(errors)
             context.close()
             browser.close()
-            print(f'Browser checks passed: {len(server.problems)} problems, legacy progress, teaching route, judging, snapshots, timer, import and mobile layout.')
+            print(f'Browser checks passed: {len(server.problems)} problems, AI workbench, legacy progress, judging, snapshots, timer, import and mobile layout.')
     finally:
         server.shutdown()
         server.server_close()

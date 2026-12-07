@@ -177,6 +177,130 @@ class ApiTests(unittest.TestCase):
         payload["custom_args"] = [9, 10]
         self.assertEqual(self.request("POST", "/api/run", payload)[1]["cases"][0]["actual"], 19)
 
+    def test_scratchpad_python_function_and_stdin(self):
+        function = {"language": "python", "execution_mode": "function",
+                    "code": "def solve(a, b):\n    return a + b", "args": [2, 3]}
+        status, result = self.request("POST", "/api/scratchpad", function)
+        self.assertEqual((status, result["status"], result["comparison_source"]), (200, "executed", "none"))
+        self.assertEqual(result["cases"][0]["actual"], 5)
+        function["expected"] = 5
+        self.assertEqual(self.request("POST", "/api/scratchpad", function)[1]["status"], "matched")
+        function["expected"] = 6
+        self.assertEqual(self.request("POST", "/api/scratchpad", function)[1]["status"], "mismatch")
+        script = {"language": "python", "execution_mode": "stdin",
+                  "code": "a, b = map(int, input().split())\nprint(a + b)", "stdin": "2 3\n", "expected": "5\n"}
+        status, result = self.request("POST", "/api/scratchpad", script)
+        self.assertEqual((status, result["status"], result["cases"][0]["actual"]), (200, "matched", "5\n"))
+        script.pop("expected")
+        self.assertEqual(self.request("POST", "/api/scratchpad", script)[1]["status"], "executed")
+        function.pop("expected", None)
+        function["mode"] = "trace"
+        traced = self.request("POST", "/api/scratchpad", function)[1]
+        self.assertEqual(traced["status"], "executed")
+        self.assertTrue(traced["cases"][0]["trace"])
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js 未安装")
+    def test_scratchpad_javascript_function(self):
+        payload = {"language": "javascript", "execution_mode": "function",
+                   "code": "function solve(a, b) { return a + b; }", "args": [2, 3], "expected": 5}
+        status, result = self.request("POST", "/api/scratchpad", payload)
+        self.assertEqual((status, result["status"], result["comparison_source"]), (200, "matched", "user"))
+        script = {"language": "javascript", "execution_mode": "stdin",
+                  "code": "const fs = require('node:fs'); console.log(Number(fs.readFileSync(0, 'utf8')) * 2)",
+                  "stdin": "4\n", "expected": "8\n"}
+        status, result = self.request("POST", "/api/scratchpad", script)
+        self.assertEqual((status, result["status"], result["cases"][0]["actual"]), (200, "matched", "8\n"))
+
+    def test_scratchpad_sql_with_user_fixture(self):
+        payload = {"language": "sql", "execution_mode": "function", "code": "SELECT name FROM items ORDER BY name",
+                   "args": [], "setup_sql": "CREATE TABLE items(name TEXT); INSERT INTO items VALUES ('b'), ('a');",
+                   "expected": [["a"], ["b"]]}
+        status, result = self.request("POST", "/api/scratchpad", payload)
+        self.assertEqual((status, result["status"], result["comparison_source"]), (200, "matched", "user"))
+        self.assertEqual(result["cases"][0]["actual"], [["a"], ["b"]])
+
+    @unittest.skipUnless(shutil.which("node") and
+                         (Path(__file__).resolve().parents[1] / "node_modules" / "typescript" / "bin" / "tsc").is_file(),
+                         "本地 TypeScript 编译器未安装")
+    def test_scratchpad_typescript_function_and_script(self):
+        function = {"language": "typescript", "execution_mode": "function",
+                    "code": "function solve(x: number): number { return x * 2; }", "args": [3], "expected": 6}
+        status, result = self.request("POST", "/api/scratchpad", function)
+        self.assertEqual((status, result["status"]), (200, "matched"))
+        script = {"language": "typescript", "execution_mode": "stdin",
+                  "code": "console.log('hello');", "stdin": "", "expected": "hello\n"}
+        self.assertEqual(self.request("POST", "/api/scratchpad", script)[1]["status"], "matched")
+
+    def test_scratchpad_rejects_invalid_inputs_and_cross_origin(self):
+        valid = {"language": "python", "execution_mode": "function", "code": "def solve(): return 1", "args": []}
+        for payload in [{**valid, "language": []}, {**valid, "language": "ruby"},
+                        {**valid, "execution_mode": "stdin"}, {**valid, "args": "[]"},
+                        {**valid, "mode": "submit"}, {**valid, "language": "javascript", "mode": "trace"},
+                        {**valid, "language": "go"}, {**valid, "language": "sql", "execution_mode": "stdin"},
+                        {**valid, "setup_sql": "CREATE TABLE x(a);"},
+                        {**valid, "stdin": "unexpected"},
+                        {"language": "python", "execution_mode": "stdin", "code": "print(1)", "stdin": "", "expected": 1}]:
+            with self.subTest(payload=str(payload)[:100]):
+                self.assertEqual(self.request("POST", "/api/scratchpad", payload)[0], 400)
+        self.assertEqual(self.request("POST", "/api/scratchpad", valid,
+                                      {"Origin": "https://example.com"})[0], 403)
+        self.server.run_slots.acquire()
+        self.server.run_slots.acquire()
+        try:
+            self.assertEqual(self.request("POST", "/api/scratchpad", valid)[0], 429)
+        finally:
+            self.server.run_slots.release()
+            self.server.run_slots.release()
+
+    def test_scratchpad_multifile_python(self):
+        payload = {"language": "python",
+                   "files": [{"name": "main.py", "content": "def solve(n):\n    return n * 2\n"},
+                             {"name": "main_test.py", "content": "from main import solve\nprint(solve(3))\n"}],
+                   "entry": "main_test.py"}
+        status, result = self.request("POST", "/api/scratchpad/files", payload)
+        self.assertEqual((status, result["status"]), (200, "executed"))
+        self.assertEqual(result["stdout"].strip(), "6")
+        payload["expected"] = "6\n"
+        self.assertEqual(self.request("POST", "/api/scratchpad/files", payload)[1]["status"], "matched")
+        payload["files"][0]["content"] = "def solve(n):\n    return n * 3\n"
+        self.assertEqual(self.request("POST", "/api/scratchpad/files", payload)[1]["status"], "mismatch")
+        payload["files"][0]["content"] = "def solve(:\n"
+        result = self.request("POST", "/api/scratchpad/files", payload)[1]
+        self.assertEqual(result["status"], "syntax_error")
+        self.assertEqual((result["error"]["file"], result["error"]["line"]), ("main.py", 1))
+
+    def test_scratchpad_multifile_pytest_style(self):
+        try:
+            import pytest  # noqa: F401
+        except ImportError:
+            self.skipTest("pytest 未安装")
+        payload = {"language": "python", "entry": "main_test.py",
+                   "files": [{"name": "main.py", "content": "def solve(n):\n    return n * 2\n"},
+                             {"name": "main_test.py",
+                              "content": "import pytest\nfrom main import solve\n\ndef test_solve():\n    assert solve(3) == 6\n"}]}
+        status, result = self.request("POST", "/api/scratchpad/files", payload)
+        self.assertEqual((status, result["status"]), (200, "executed"))
+        self.assertIn("1 passed", result["stdout"])
+        payload["files"][0]["content"] = "def solve(n):\n    return n * 3\n"
+        result = self.request("POST", "/api/scratchpad/files", payload)[1]
+        self.assertEqual(result["status"], "test_failed")
+        self.assertEqual(result["error"]["file"], "main_test.py")
+
+    def test_scratchpad_files_rejects_invalid_inputs(self):
+        valid = {"language": "python", "entry": "main.py",
+                 "files": [{"name": "main.py", "content": "print(1)"}]}
+        for payload in [{**valid, "files": []},
+                        {**valid, "files": [{"name": "../evil.py", "content": "x"}]},
+                        {**valid, "files": [{"name": "main.txt", "content": "x"}]},
+                        {**valid, "files": [{"name": "main.py", "content": "x"},
+                                            {"name": "main.py", "content": "y"}]},
+                        {**valid, "entry": "other.py"},
+                        {**valid, "language": "go"},
+                        {**valid, "files": [{"name": "main.py", "content": "x" * 64001}]},
+                        {**valid, "stdin": 1}]:
+            with self.subTest(payload=str(payload)[:100]):
+                self.assertEqual(self.request("POST", "/api/scratchpad/files", payload)[0], 400)
+
     def test_invalid_payloads(self):
         valid = {"problem_id": 1, "code": FIXTURE["solution"]}
         for payload in [[], {**valid, "custom_args": "[]"}, {**valid, "custom_args": [1]},
@@ -208,7 +332,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/static/../server.py")[0], 404)
         for path, content_type in (("/", "text/html"), ("/static/app.js", "text/javascript"),
                                    ("/static/styles.css", "text/css"),
-                                   ("/static/workbench.css", "text/css")):
+                                   ("/static/workbench.css", "text/css"),
+                                   ("/static/play.js", "text/javascript"),
+                                   ("/static/play.css", "text/css"),
+                                   ("/static/easter.js", "text/javascript"),
+                                   ("/static/catalog.css", "text/css"),
+                                   ("/static/dashboard.css", "text/css"),
+                                   ("/static/motion.css", "text/css"),
+                                   ("/static/motion.js", "text/javascript"),
+                                   ("/static/adventure_emblem.svg", "image/svg+xml"),
+                                   ("/static/adventure_landscape.svg", "image/svg+xml"),
+                                   ("/static/pystep.svg", "image/svg+xml")):
             with self.subTest(path=path):
                 connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=15)
                 connection.request("GET", path)
@@ -218,6 +352,16 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertIn(content_type, response.getheader("Content-Type", ""))
                 self.assertTrue(body)
+
+    def test_no_external_frames_policy(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=15)
+        connection.request("GET", "/")
+        response = connection.getresponse()
+        policy = response.getheader("Content-Security-Policy", "")
+        response.read()
+        connection.close()
+        self.assertIn("frame-src 'none'", policy)
+        self.assertIn("frame-ancestors 'none'", policy)
 
     def test_demo_real_http(self):
         status, result = self.request("GET", "/api/demo/items?q=Python&limit=1")

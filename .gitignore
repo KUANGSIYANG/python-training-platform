@@ -3,4 +3,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 test-results/
+node_modules/
+.tools/
+*.lnk
 *.log

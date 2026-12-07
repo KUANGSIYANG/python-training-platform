@@ -1,13 +1,29 @@
 """Convenient launch with delayed browser open after the HTTP listener exists."""
 import threading
+from urllib.error import URLError
+from urllib.request import urlopen
 import webbrowser
 
 from server import LearningServer
 
 
+def already_running(port):
+    """Reuse a running PyStep instead of starting a second copy on another port."""
+    try:
+        with urlopen(f'http://127.0.0.1:{port}/api/meta', timeout=0.8) as response:
+            return response.status == 200
+    except (OSError, URLError, ValueError):
+        return False
+
+
 def main():
     server = None
     for port in range(8765, 8786):
+        if already_running(port):
+            url = f'http://127.0.0.1:{port}'
+            print(f'PyStep 已在运行，直接打开：{url}', flush=True)
+            webbrowser.open(url)
+            return 0
         try:
             server = LearningServer(('127.0.0.1', port))
             break

@@ -1,0 +1,206 @@
+/* Original fantasy adventure art direction for every PyStep route. */
+body,body.dark,body.workbench,body.workbench.dark {
+  --bg:#0c1420;--surface:#172331;--surface-soft:#1d2c3b;--ink:#f4e4bc;
+  --text:#d8dedb;--muted:#a7b4b4;--line:#3b4c58;--green:#d7ad59;
+  --green-dark:#b5873e;--mint:#2c3641;--mint-light:#1b2a35;--purple:#342b43;
+  --peach:#403128;--blue:#233749;--shadow:0 12px 36px #03081255;
+  --red:#f28c7c;--red-bg:#422a2d;--code:#e1e8e4;
+  background:radial-gradient(circle at 72% -8%,#284350 0,transparent 32%),
+    radial-gradient(circle at 4% 30%,#1b2c3b 0,transparent 24%),var(--bg);
+  color:var(--text);color-scheme:dark;
+}
+body.dark,body.workbench.dark { --bg:#080f19;--surface:#111d2b;--surface-soft:#172738;--line:#33434f; }
+body :is(button,a,input,select,textarea):focus-visible { outline-color:#f1cb77; }
+body :is(h1,h2,h3) { text-wrap:balance; }
+body :is(.welcome-header h1,.page-heading h1,.hero h2,.section-heading h2,.guide-dialog h2) {
+  font-family:Georgia,"Noto Serif CJK SC","Microsoft YaHei",serif;
+  letter-spacing:.015em;
+}
+body .sidebar {
+  background:linear-gradient(165deg,#1d3042 0,#111d2b 55%,#0d1825 100%);
+  border-right:1px solid #705d3d;box-shadow:8px 0 28px #03080e48;
+}
+body .sidebar::before { content:"";position:absolute;inset:0 0 auto;height:5px;
+  background:linear-gradient(90deg,transparent,#d9b86f 40%,#8fb7ab 68%,transparent);opacity:.75; }
+body .brand { color:#f5e6c1;text-shadow:0 2px 12px #e1b45a24; }
+body .brand-icon { background:#162b39 url('/static/adventure_emblem.svg') center/contain no-repeat;
+  color:transparent;border-radius:0;filter:drop-shadow(0 3px 8px #d4a65455); }
+body .brand-icon span { display:none; }
+body .brand i { color:#b9ad91; }
+body .main-nav a,body .phase-nav a { color:#c0c9c9;transition:background .18s,color .18s,transform .18s; }
+body .main-nav a:hover,body .phase-nav a:hover { background:#293b4b;color:#f6d995;transform:translateX(2px); }
+body .main-nav a.active { color:#f7e4b3;background:linear-gradient(90deg,#624c2d88,#31415355);
+  box-shadow:inset 3px 0 #e5be6d,inset 0 0 0 1px #8d744b55; }
+body .nav-count { background:#2c3a43;border-color:#806943;color:#f4dc9e; }
+body .sidebar-label,body .route-label { color:#bfa675; }
+body .local-card { background:linear-gradient(150deg,#233444,#172633);border-color:#6a5a3e; }
+body .local-card b { color:#e8d29e; }
+body .local-card p,body .help-link { color:#a8b6b5; }
+body .local-card button { color:#efc979; }
+body .online-dot,.runtime-badge i { background:#7fc6aa;box-shadow:0 0 8px #7fc6aa88; }
+body .topbar { background:linear-gradient(90deg,#111e2d,#1a2b39);border-bottom:1px solid #66563c; }
+body .breadcrumb b,body .runtime-badge { color:#ded9c8; }
+body .icon-button,body .field,body .command-trigger {
+  background:#1a2b39;border-color:#495b62;color:#dce4df;
+}
+body .field::placeholder,body textarea::placeholder { color:#8fa1a8; }
+body .field:focus,body select:focus { border-color:#d1ab64; }
+body .button,body.workbench .button { color:#eadfc3;background:linear-gradient(#31404b,#273542);
+  border:1px solid #718075;border-radius:6px;box-shadow:inset 0 1px #c0ba9860,0 2px 4px #03080e33;
+  transition:transform .18s,box-shadow .18s,border-color .18s,background .18s;
+}
+body .button:hover,body.workbench .button:hover { color:#fff0c9;border-color:#d1ad68;
+  background:linear-gradient(#3c5060,#2d404c);box-shadow:inset 0 1px #e8d4a36b,0 0 18px #d1ad6833;
+  transform:translateY(-2px);
+}
+body .button.primary,body.workbench .button.primary { color:#201912;
+  background:linear-gradient(180deg,#f4d994,#c6974d 70%,#a77a38);border-color:#e4c57d;
+  box-shadow:inset 0 1px #fff2c4,0 4px 14px #bd8e3c44;font-weight:700;
+}
+body .button.primary:hover,body.workbench .button.primary:hover {
+  background:linear-gradient(180deg,#ffe5a6,#d9a958 70%,#b78239);color:#1d1810;
+  box-shadow:inset 0 1px #fff6d7,0 0 22px #e2b45b77;
+}
+body .button:disabled { opacity:.52;box-shadow:none; }
+body .eyebrow { color:#e9bc68; }
+body .welcome-header h1,body .page-heading h1 { color:#f5e5c0; }
+body .welcome-header p,body .page-heading p,body .date-label { color:#b9c2be; }
+body .date-label { background:#1c2c38;border-color:#6a604a; }
+body .hero { background:linear-gradient(90deg,#142433ee 0,#192e3fbb 50%,#1b344066 100%),
+    url('/static/adventure_landscape.svg') center/cover no-repeat;
+  border:1px solid #b49155;border-radius:14px;box-shadow:inset 0 0 0 1px #edcd8760,0 15px 36px #03080d88;
+}
+body .hero::after { content:"✦";position:absolute;right:20%;top:16px;color:#f4d689;
+  opacity:.65;filter:drop-shadow(0 0 9px #f3d687);font-size:15px;animation:adventure-twinkle 5s ease-in-out infinite;
+}
+body .hero .eyebrow,body .hero-count { color:#f2ca7b; }
+body .hero h2 { color:#fff0bd;text-shadow:0 2px 14px #070d15; }
+body .hero p { color:#d0dfd8;text-shadow:0 1px 6px #07121b; }
+body .hero-art::before { background:#d2b3721c;border:1px solid #f5d8953b;box-shadow:0 0 40px #e2c27222; }
+body .mini-editor { background:#132330;border-color:#9b8050;color:#d5dfdc;
+  box-shadow:9px 12px 0 #07121b88,0 0 20px #caac6130; }
+body .mini-editor-top { border-color:#5b5c50; }
+body .mini-editor-top span { color:#d9bf8e; }
+body .art-sticker { background:#293a43;border-color:#c49d59;color:#f1d696;box-shadow:0 4px 14px #050c13aa; }
+body .art-sticker span { background:#4b5e52; }
+body :is(.stat-card,.roadmap-card,.recent-panel,.tip-panel,.panel,.chapter-list,.problem-table,.history-card,.training-preset,.stage-card) {
+  background:linear-gradient(145deg,#1d2e3c,#142330);border-color:#5a5d57;box-shadow:var(--shadow);
+}
+body :is(.stat-card,.roadmap-card,.stage-card) { position:relative;overflow:hidden; }
+body :is(.stat-card,.roadmap-card,.stage-card)::before { content:"";position:absolute;inset:0 0 auto;height:2px;
+  background:linear-gradient(90deg,#f3d18388,transparent 65%);pointer-events:none; }
+body .roadmap-card:hover,body .stage-card:hover { border-color:#d3af69;box-shadow:0 11px 28px #d3aa5a20; }
+body .stat-label,body .stat-sub,body .roadmap-meta,body .roadmap-card p,body .recent-title small { color:#aebdbc; }
+body .stat-number,body .roadmap-card h3,body .recent-title,body .section-heading h2,body .tip-panel h2 { color:#f4e5c2; }
+body .stat-symbol,body .phase-icon { color:#ecc77d;background:#354346;border:1px solid #a48b5b; }
+body .roadmap-progress,body .stat-progress { background:#344553; }
+body .roadmap-progress i,body .stat-progress i { background:linear-gradient(90deg,#a4c3a3,#edca77); }
+body .tip-panel { background:linear-gradient(145deg,#283647,#1b2b3b); }
+body .tip-kicker,body .tip-panel p,body .section-heading a { color:#bfc9c0; }
+body .tip-panel button { color:#efc777; }
+body .recent-row { border-color:#42525a; }
+body .recent-number { background:#2b3a44;border-color:#6f674d;color:#e0bd78; }
+body .chapter-button,body .problem-table-head,body .result-count { color:#aebbb8; }
+body .chapter-button.active { background:#51472f;color:#f6dc9d; }
+body .problem-row { border-color:#394b58; }
+body .problem-row:hover { background:#293d4b; }
+body .problem-name a { color:#f1e6cb; }
+body .problem-table-head { background:#273847; }
+body .difficulty { background:#2b443d;color:#b6dfc4; }
+body .difficulty.medium { background:#4b402b;color:#f2cf82; }
+body .difficulty.hard { background:#3a3150;color:#dec7f1; }
+body .problem-status.accepted { color:#9ee0b6; }
+body .problem-status.attempted { color:#e6ba78; }
+body .star-button.starred { color:#f7d277; }
+body .guide-dialog,body .command-dialog { background:#172633;color:#e5e5d9;border-color:#9b7c49; }
+body .guide-dialog::backdrop,body .command-dialog::backdrop { background:#07111bc9; }
+body .guide-dialog h2 { color:#f7e5bd; }
+body .guide-steps p,body .guide-note { color:#c4d0cc; }
+body .app-footer { color:#aeb7b1; }
+body .toast,body.workbench .toast { background:#1b2b3a;color:#f4e5c2;border:1px solid #8d744b;box-shadow:0 10px 28px #03080eaa; }
+
+/* The programming workbench keeps a calm, high-contrast editor inside the RPG frame. */
+body.workbench .topbar { background:#142232; }
+body.workbench .activity-bar { background:linear-gradient(#1b2c3b,#101d2b);border-right:1px solid #725f42; }
+body.workbench .activity-brand { color:#f4d383;text-shadow:0 0 11px #daae50; }
+body.workbench .activity-icon.active { color:#ffdfa0;border-left-color:#e3bc72;background:#56452a55; }
+body.workbench .activity-icon:hover { background:#354556; }
+body.workbench .workbench-commandbar,body.workbench .ai-commandbar { background:#162637;border-bottom-color:#735e3c; }
+body.workbench .workbench-statusbar { color:#f5e4b7;background:linear-gradient(90deg,#5b3e22,#80613a,#23414b);border-top:1px solid #d9bb76; }
+body.workbench .explorer-heading,body.workbench .explorer-folder { background:#1a2b39;color:#e0d8c3; }
+body.workbench .explorer-folder { border-top:1px solid #555949; }
+body.workbench .panel-tabs,body.workbench .ai-problem-panel .panel-tabs { background:#12202c;border-color:#4d544e; }
+body.workbench .panel-tab.active,body.workbench .workbench-panel-tab.active { color:#f7ddb0;border-bottom-color:#e6bd70; }
+body.workbench .problem-body,body.workbench .ai-problem-panel { background:#162431; }
+body.workbench .problem-heading h1,body.workbench .ai-problem-content h2 { color:#f6e6c0; }
+body.workbench .section-mark,body.workbench .editor-breadcrumb>span { color:#e6bc72; }
+body.workbench .lesson-callout,body.workbench .ai-hint { background:#253746;border-color:#806b48; }
+body.workbench .lesson-callout h3,body.workbench .ai-hint strong { color:#f3d38d; }
+body.workbench .hint-card,body.workbench .example-card,body.workbench .solution-cover { background:#20303c;border-color:#4d6268; }
+body.workbench .hint-action { background:#34454b;border-color:#aa8a57;color:#f2d391; }
+body.workbench .editor-column,body.workbench .ai-editor-column,body.workbench .editor-surface,body.workbench .ai-editor-surface,
+body.workbench .results-panel,body.workbench .ai-results {
+  background:#111c29;
+}
+/* The textarea only draws the caret; the coloured <pre> layer underneath must
+   stay visible, so the editor itself must never paint an opaque background. */
+body.workbench .code-input,body.workbench .ai-code-editor { background:transparent; }
+body.workbench .editor-filebar,body.workbench .ai-editor-filebar { background:#1b2c3a;border-bottom-color:#594e3a; }
+body.workbench .editor-label { background:#1b2c3a;border-top-color:#e3bd73;color:#f0e8d5; }
+body.workbench .editor-breadcrumb,body.workbench .editor-actions,body.workbench .ai-editor-actions,
+body.workbench .ai-test-inputs,body.workbench .ai-footer { background:#1a2a38;border-color:#475852; }
+body.workbench .line-numbers,body.workbench .ai-line-numbers { background:#111c29;color:#829ba1; }
+body.workbench .code-highlight,body.workbench .ai-highlight { color:#b8c7d3;background:#111c29; }
+body.workbench .syntax-keyword,body.workbench .ai-syntax-keyword { color:#c6a3ea; }
+body.workbench .syntax-string,body.workbench .ai-syntax-string { color:#e8b889; }
+body.workbench .syntax-number,body.workbench .ai-syntax-number { color:#a8d9ac; }
+body.workbench .syntax-comment,body.workbench .ai-syntax-comment { color:#86ae8e; }
+body.workbench .syntax-function,body.workbench .ai-syntax-function { color:#efd47f; }
+body.workbench .syntax-variable { color:#a8d4f0; }
+body.workbench .syntax-constant { color:#86d3f5; }
+body.workbench .syntax-class { color:#7fd6c2; }
+body.workbench .syntax-operator { color:#e3b477; }
+body.workbench .syntax-punctuation { color:#8fa3ad; }
+body.workbench .syntax-decorator { color:#f0cf85; }
+body.workbench .syntax-self { color:#9ec9f5; }
+body.workbench .syntax-preprocessor { color:#c6a3ea; }
+body.workbench .ai-verdict.pass { color:#b7e2ae; }
+body.workbench .ai-verdict.fail { color:#f4a29a; }
+body.workbench .result-content,body.workbench .ai-result-block { color:#d5ded8; }
+body.workbench .ai-command-select { background:#223646;border-color:#7e7157;color:#eee6d0; }
+body.workbench .ai-readable { color:#dce3db; }
+body.workbench .ai-initial-code,body.workbench .ai-result-block pre { background:#172633;border-color:#506265;color:#e3e9e0; }
+body.workbench .ai-editor-placeholder span { color:#8e7951; }
+
+/* Adventure level and streak HUD (shown on every page). */
+.adventure-hud { display:flex; align-items:center; gap:8px; height:32px; padding:0 10px; border:1px solid #6a5a3e; border-radius:16px; background:linear-gradient(180deg,#223240,#16232f); color:#f0dda9; cursor:pointer; transition:border-color .18s,box-shadow .18s,transform .18s; }
+.adventure-hud[hidden] { display:none; }
+.adventure-hud:hover { border-color:#d1ad68; box-shadow:0 0 16px #d1ad6833; transform:translateY(-1px); }
+.adventure-hud .hud-level { font:700 11px/1 "Segoe UI","Microsoft YaHei",sans-serif; color:#201912; background:linear-gradient(180deg,#f4d994,#c6974d); border-radius:9px; padding:4px 7px; letter-spacing:.02em; }
+.adventure-hud .hud-body { display:flex; flex-direction:column; gap:3px; min-width:74px; }
+.adventure-hud .hud-title { font-size:11px; color:#f1e3bd; line-height:1; white-space:nowrap; }
+.adventure-hud .hud-bar { display:block; height:4px; width:74px; background:#344553; border-radius:2px; overflow:hidden; }
+.adventure-hud .hud-bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#a4c3a3,#edca77); border-radius:2px; transition:width .4s ease; }
+.adventure-hud .hud-combo { display:inline-block; font-size:10px; color:#f3b374; white-space:nowrap; }
+.adventure-hud .hud-combo[hidden] { display:none; }
+.adventure-hud .hud-combo:not([hidden]) { animation:combo-flame 1.6s ease-in-out infinite; }
+@keyframes combo-flame { 50% { transform:scale(1.08); text-shadow:0 0 8px #f3b37488; } }
+.adventure-dialog { width:min(520px,calc(100vw - 40px)); }
+.adventure-xp { margin:14px 0 18px; padding:14px; border:1px solid #5a5d57; border-radius:8px; background:#1b2b3a; }
+.adventure-xp>div:first-child { display:flex; justify-content:space-between; align-items:baseline; color:#cdd8cf; font-size:12px; }
+.adventure-xp b { font-size:22px; color:#f4d98c; }
+.adventure-xpbar { height:8px; margin:8px 0 6px; border-radius:4px; background:#344553; overflow:hidden; }
+.adventure-xpbar i { display:block; height:100%; background:linear-gradient(90deg,#a4c3a3,#edca77); }
+.adventure-xp small { color:#aebdbc; font-size:11px; }
+.adventure-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px; }
+.adventure-stats div { padding:10px; text-align:center; border:1px solid #4b5a5f; border-radius:7px; background:#1a2a38; }
+.adventure-stats b { display:block; font-size:19px; color:#f4e5c2; }
+.adventure-stats span { color:#aebdbc; font-size:11px; }
+.adventure-titles { list-style:none; margin:6px 0 0; padding:0; display:grid; gap:4px; }
+.adventure-titles li { display:flex; justify-content:space-between; padding:5px 9px; border-radius:5px; color:#cfd8d2; font-size:12px; background:#1a2a38; }
+.adventure-titles li.current { color:#201912; background:linear-gradient(180deg,#f4d994,#c6974d); font-weight:700; }
+
+@keyframes adventure-twinkle { 50% { opacity:.18;transform:scale(.65) rotate(25deg); } }
+@media (prefers-reduced-motion:reduce) { body .hero::after { animation:none; }body .button,body .roadmap-card,body .stage-card { transition:none; }.adventure-hud .hud-combo { animation:none; } }
+@media (max-width:900px) { body .hero { background-position:60% center; } }
+@media (max-width:640px) { body .hero { background-position:66% center; }body .hero::after { right:12%; }body .sidebar { box-shadow:none; } .adventure-hud { padding:0 7px; gap:6px; } .adventure-hud .hud-body { display:none; } .adventure-stats { grid-template-columns:1fr; } }

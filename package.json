@@ -1,0 +1,10 @@
+{
+  "name": "pystep-local-workbench",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Optional TypeScript compiler for the local scratchpad",
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}

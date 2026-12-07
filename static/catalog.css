@@ -1,0 +1,63 @@
+/* Catalog enhancements for the classic 420-problem bank. */
+.catalog-heading-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.catalog-daily {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 10px 16px; border: 1px solid #b58a4d66; border-radius: 10px;
+  background: linear-gradient(90deg, #2b2b22, #1b2a36);
+}
+.daily-kicker { color: #f4d98c; font-size: 8px; letter-spacing: 1px; }
+.catalog-daily b { color: #f4e5c2; font-size: 13px; }
+.catalog-daily small { color: #aebdbc; font-size: 9px; }
+.daily-reward { margin-left: auto; padding: 2px 6px; border: 1px solid #8d744b; border-radius: 7px; color: #f4d98c; font-size: 9px; }
+.catalog-daily .button { padding: 4px 8px; font-size: 9px; }
+.catalog-continue {
+  display: flex; align-items: center; gap: 18px; margin: 0 0 18px; padding: 18px 20px;
+  border: 1px solid #6a5a3e; border-radius: 14px;
+  background: linear-gradient(135deg, #1d2e3c, #142330); box-shadow: var(--shadow);
+}
+.catalog-ring {
+  --pct: 0%; flex: none; position: relative; width: 76px; height: 76px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: conic-gradient(#e3bc72 var(--pct), #2f414d 0);
+}
+.catalog-ring::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #172633; }
+.catalog-ring b { position: relative; z-index: 1; color: #f4d98c; font-size: 18px; line-height: 1; }
+.catalog-ring small { position: absolute; bottom: 13px; z-index: 1; color: #9fb0b3; font-size: 8px; }
+.catalog-continue-copy { flex: 1; min-width: 0; }
+.catalog-continue-copy h2 { color: #f4e5c2; font-size: 18px; margin: 3px 0 4px; }
+.catalog-continue-copy p { color: #aebdbc; font-size: 11px; }
+.catalog-progress { height: 4px; margin: 9px 0 5px; border-radius: 2px; background: #344553; overflow: hidden; }
+.catalog-progress i { display: block; height: 100%; background: linear-gradient(90deg, #a4c3a3, #edca77); }
+.catalog-continue-copy small { color: #9fb0b3; font-size: 9px; }
+.catalog-continue-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.chapter-progress { display: block; height: 3px; margin-top: 5px; border-radius: 2px; background: #2f414d; overflow: hidden; }
+.chapter-progress em { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #7fc6aa, #e3bc72); }
+.chapter-button.active .chapter-progress { background: #4b5a4a; }
+.catalog-more { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: #9fb0b3; font-size: 10px; }
+.daily-badge { display: inline-block; margin-left: 7px; padding: 1px 6px; border: 1px solid #b58a4d; border-radius: 7px; color: #f4d98c; background: #3a3324; font-size: 8px; vertical-align: 1px; }
+.daily-tag { border-color: #b58a4d !important; color: #f4d98c !important; background: #3a3324 !important; }
+.problem-history h3 { display: flex; align-items: center; justify-content: space-between; }
+.problem-history h3 a { color: #d9bf8e; font-size: 9px; font-weight: 400; }
+.problem-history-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px dashed #3d4d52; }
+.problem-history-row > div { flex: 1; min-width: 0; }
+.problem-history-row b { display: block; color: #dce7e2; font-size: 10px; font-weight: 500; }
+.problem-history-row small { color: #8fa1a8; font-size: 9px; }
+.problem-history-row .tag { flex: none; }
+.workbench-run-actions { flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .catalog-continue { flex-wrap: wrap; align-items: flex-start; }
+  .catalog-continue-actions { width: 100%; }
+  .catalog-continue-actions .button { flex: 1; }
+}
+@media (max-width: 640px) {
+  .catalog-continue { padding: 14px; gap: 12px; }
+  .catalog-ring { width: 64px; height: 64px; }
+  .catalog-ring b { font-size: 16px; }
+  .catalog-ring small { bottom: 10px; }
+  .catalog-continue-copy h2 { font-size: 16px; }
+  .catalog-daily small { flex-basis: 100%; }
+  .daily-reward { margin-left: 0; }
+  .filters select { flex: 1 1 calc(50% - 4px); min-width: calc(50% - 4px); }
+  .filters #clear-filters { flex: 1 1 100%; }
+}

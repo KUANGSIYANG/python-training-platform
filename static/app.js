@@ -6,11 +6,12 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const json = value => JSON.stringify(value, null, 2) ?? 'null';
   const KEY = 'pystep.progress.v1';
-  const emptyState = () => ({version:1, drafts:{}, accepted:[], attempts:{}, notes:{}, starred:[], theme:'light', lastProblem:null, guideSeen:false, submissions:[], activity:{}, assistance:{}, checkpoints:{}, settings:{fontSize:14,focus:false,split:43}, training:null, trainingArchive:[]});
+  const emptyState = () => ({version:1, drafts:{}, accepted:[], attempts:{}, notes:{}, starred:[], theme:'light', lastProblem:null, guideSeen:false, submissions:[], activity:{}, assistance:{}, checkpoints:{}, settings:{fontSize:14,focus:false,split:43}, training:null, trainingArchive:[], dailyChallenge:null});
   let progress = emptyState();
   let storageWarning = false, stateRevision = 0;
   try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) progress = validateProgress(saved); } catch (_) { storageWarning = true; }
   let problems = [], chapters = [], meta = {}, current = null, routeVersion = 0, busy = false, editorObserver = null;
+  let legacyNavReady = false;
   let detailTab = 'lesson', hintCount = 0, solutionVisible = false, latestResult = null, resultTab = 'tests', traceIndex = 0, toastTimer;
   const cache = new Map();
   const phases = [
@@ -21,7 +22,7 @@
     {title:'秋招算法与面试', from:31, to:36, icon:'↗', desc:'从高频题型到复杂度分析，练习完整表达解题过程。'},
     {title:'ACM 竞赛进阶', from:37, to:42, icon:'◆', desc:'标准输入输出、进阶图论与动态规划，走向综合训练。'}
   ];
-  const labels = {home:'学习总览', roadmap:'学习路线', training:'限时训练', history:'提交记录', problems:'练习题库', favorites:'我的收藏', review:'错题复习', problem:'开始练习', lab:'API 实验室'};
+  const labels = {ai:'AI 题目工作台', home:'学习总览', roadmap:'学习路线', training:'限时训练', history:'提交记录', problems:'练习题库', favorites:'我的收藏', review:'错题复习', problem:'开始练习', lab:'API 实验室'};
   function validateProgress(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.version !== 1) throw new Error('备份格式不正确，或版本暂不支持。');
     const state = emptyState();
@@ -56,6 +57,7 @@
     state.training = validateTraining(raw.training);
     if (Array.isArray(raw.trainingArchive)) state.trainingArchive = raw.trainingArchive.map(validateTraining).filter(s => s && s.status === 'finished').slice(0,12);
     let budget = 0; state.submissions = state.submissions.filter(s => (budget += s.code.length) <= 600000);
+    state.dailyChallenge = typeof raw.dailyChallenge === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.dailyChallenge) ? raw.dailyChallenge : null;
     return state;
   }
   function validateTraining(raw) {
@@ -80,6 +82,71 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3500);
   }
   function applyTheme() { document.body.classList.toggle('dark', progress.theme === 'dark'); $('#theme-toggle').setAttribute('aria-label', progress.theme === 'dark' ? '切换浅色模式' : '切换深色模式'); }
+  window.PyStepNotify = toast;
+  function showXpFloat(gained) {
+    const hud = $('#adventure-hud'); if (!hud || !gained) return;
+    const host = document.querySelector('#play-dialog[open]') || document.body;
+    const rect = hud.getBoundingClientRect();
+    const el = document.createElement('span');
+    el.className = 'xp-float'; el.textContent = `+${gained} XP`;
+    el.style.left = `${rect.left + rect.width / 2}px`;
+    el.style.top = `${rect.bottom + 4}px`;
+    host.appendChild(el);
+    setTimeout(() => el.remove(), 1400);
+  }
+  function showLevelUp(status) {
+    document.querySelector('.levelup-banner')?.remove();
+    const host = document.querySelector('#play-dialog[open]') || document.body;
+    const el = document.createElement('div');
+    el.className = 'levelup-banner';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<span class="levelup-kicker">LEVEL UP</span><strong>Lv.${status.level} · ${esc(status.title)}</strong><p>新的称号已经点亮，继续向前。</p><button type="button">继续冒险</button>`;
+    host.appendChild(el);
+    el.querySelector('button').onclick = () => el.remove();
+    window.PyStepPlay?.celebrate?.('levelup', 48);
+    setTimeout(() => el.remove(), 5600);
+  }
+  function animatePage() {
+    const main = $('#main-content'); if (!main) return;
+    main.classList.remove('page-enter'); void main.offsetWidth; main.classList.add('page-enter');
+  }
+  let adventureLevel = 0, adventureReady = false;
+  function adventureStatus() { return window.PyStepAdventure?.getStatus?.() || null; }
+  function renderAdventure(status = adventureStatus()) {
+    const hud = $('#adventure-hud');
+    if (!hud) return;
+    if (!status) { hud.hidden = true; return; }
+    hud.hidden = false;
+    const span = Math.max(1, status.nextLevelXp - status.levelStartXp);
+    const pct = Math.max(0, Math.min(100, Math.round((status.xp - status.levelStartXp) / span * 100)));
+    hud.querySelector('.hud-level').textContent = `Lv.${status.level}`;
+    hud.querySelector('.hud-title').textContent = status.title;
+    hud.querySelector('.hud-bar i').style.width = `${pct}%`;
+    const combo = hud.querySelector('.hud-combo');
+    combo.hidden = status.combo < 2;
+    combo.querySelector('b').textContent = status.combo;
+    hud.title = `Lv.${status.level} ${status.title} · ${status.xp} XP · 距下一级 ${Math.max(0,status.nextLevelXp-status.xp)} XP · 连胜 ${status.combo} · 连续学习 ${status.dailyStreak} 天`;
+    if (adventureReady && status.level > adventureLevel) showLevelUp(status);
+    adventureLevel = status.level;
+    adventureReady = true;
+  }
+  function renderAdventureDialog() {
+    const status = adventureStatus(); if (!status) return;
+    const span = Math.max(1, status.nextLevelXp - status.levelStartXp);
+    const pct = Math.max(0, Math.min(100, Math.round((status.xp - status.levelStartXp) / span * 100)));
+    const titles = [[0,10,'小兵'],[11,20,'斥候'],[21,30,'骑士'],[31,40,'守卫'],[41,50,'指挥官'],[51,Infinity,'传奇勇士']];
+    $('#adventure-heading').textContent = `Lv.${status.level} · ${status.title}`;
+    $('#adventure-body').innerHTML = `<div class="adventure-xp"><div><span>经验值</span><b>${status.xp} XP</b></div><div class="adventure-xpbar"><i style="width:${pct}%"></i></div><small>当前等级从 ${status.levelStartXp} XP 开始；再获得 ${Math.max(0,status.nextLevelXp-status.xp)} XP 升到 Lv.${status.level+1}；额外奖励 ${status.bonusXp || 0} XP</small></div><div class="adventure-stats"><div><b>${status.totalClears}</b><span>已完成题目</span></div><div><b>${status.combo}</b><span>当前连胜</span></div><div><b>${status.bestCombo}</b><span>最佳连胜</span></div><div><b>${status.dailyStreak}</b><span>连续学习天数</span></div><div><b>${status.legacyClears}</b><span>原有题库通过</span></div><div><b>${status.aiClears}</b><span>AI 审阅通过</span></div></div><h3>等级称号</h3><ol class="adventure-titles">${titles.map(([from,to,title])=>`<li class="${status.level>=from&&status.level<=to?'current':''}"><span>Lv.${from}${Number.isFinite(to)?`–${to}`:'+'}</span><b>${title}</b></li>`).join('')}</ol>`;
+    const dialog = $('#adventure-dialog'); if (!dialog.open) dialog.showModal();
+  }
+  window.addEventListener('pystep:adventure-update', event => {
+    renderAdventure(event.detail?.status || adventureStatus());
+    const gained = Number(event.detail?.reward?.gainedXp) || 0;
+    if (gained > 0) {
+      showXpFloat(gained);
+      if (event.detail?.reward?.kind !== 'bonus') toast(`＋${gained} XP · 连胜 ${event.detail.status.combo}`);
+    }
+  });
   const isAccepted = id => progress.accepted.includes(id);
   const isStarred = id => progress.starred.includes(id);
   const isReview = id => progress.assistance[id] === true || progress.attempts[id]?.lastStatus === 'revisiting' || !isAccepted(id) && progress.attempts[id] && !['accepted','running'].includes(progress.attempts[id].lastStatus);
@@ -88,7 +155,7 @@
   const pad = id => String(id).padStart(2,'0');
   const percent = (n, total) => total ? Math.round(n / total * 100) : 0;
   function starButton(id, extra = '') { return `<button class="star-button ${isStarred(id) ? 'starred' : ''} ${extra}" data-star="${id}" aria-pressed="${isStarred(id)}" aria-label="${isStarred(id) ? '取消收藏' : '收藏题目'}" title="${isStarred(id) ? '取消收藏' : '收藏题目'}">${isStarred(id) ? '★' : '☆'}</button>`; }
-  function difficulty(p) { return `<span class="difficulty ${p.difficulty === '挑战' ? 'hard' : p.difficulty === '进阶' ? 'medium' : ''}">${esc(p.difficulty)}</span>`; }
+  function difficulty(p) { return `<span class="difficulty ${['挑战','高手'].includes(p.difficulty) ? 'hard' : p.difficulty === '进阶' ? 'medium' : ''}">${esc(p.difficulty)}</span>`; }
   function statusIcon(id) { const s = statusOf(id); return `<span class="problem-status ${s}" title="${{accepted:'已完成',attempted:'已尝试',new:'未开始'}[s]}" aria-label="${{accepted:'已完成',attempted:'已尝试',new:'未开始'}[s]}">${{accepted:'✓',attempted:'◔',new:'○'}[s]}</span>`; }
   async function api(path, options = {}) {
     const response = await fetch(path, options);
@@ -106,10 +173,22 @@
     }).join('')).join('');
   }
   function setPage(kind) {
-    document.body.classList.toggle('workbench', kind === 'problem');
+    document.body.classList.toggle('workbench', kind === 'problem' || kind === 'ai');
+    document.body.classList.toggle('ai-workbench', kind === 'ai');
     $('.breadcrumb > span').textContent = kind === 'problem' ? 'PyStep 工作台' : '学习空间';
     $('#page-label').textContent = labels[kind] || labels.home;
     $$('[data-nav]').forEach(a => { const active = a.dataset.nav === (kind === 'problem' ? 'problems' : kind); a.classList.toggle('active', active); if (active) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
+    const moreKinds = ['favorites','review','training','history'];
+    if (!window.matchMedia('(max-width:640px)').matches) {
+      $('#legacy-nav').open = moreKinds.includes(kind);
+    } else if (moreKinds.includes(kind)) {
+      $('#legacy-nav').open = true;
+    } else if (!legacyNavReady) {
+      $('#legacy-nav').open = false;
+      legacyNavReady = true;
+    } else if (kind === 'ai') {
+      $('#legacy-nav').open = false;
+    }
     document.title = `${labels[kind] || 'PyStep'} · PyStep`;
   }
   function recentRow(p) { return `<a class="recent-row" href="#problem/${p.id}"><span class="recent-number">${pad(p.id)}</span><span class="recent-title">${esc(p.title)}<small>第 ${p.chapter} 章 · ${esc(p.chapter_title)}</small></span>${statusIcon(p.id)}<span class="recent-arrow">→</span></a>`; }
@@ -117,15 +196,32 @@
     const done = problems.filter(p => isAccepted(p.id)).length;
     const attempted = problems.filter(p => progress.attempts[p.id]).length;
     const completedChapters = chapters.filter(c => problems.filter(p => p.chapter === c.id).every(p => isAccepted(p.id))).length;
-    const next = problems.find(p => p.id === progress.lastProblem) || problems.find(p => !isAccepted(p.id)) || problems[0];
+    const recommended = recommendedProblem();
+    const next = recommended.problem || problems[0];
+    const currentPhase = phases.findIndex(phase => next && next.chapter >= phase.from && next.chapter <= phase.to);
     const recent = problems.filter(p => progress.attempts[p.id]).sort((a,b) => progress.attempts[b.id].lastAt - progress.attempts[a.id].lastAt).slice(0,3);
     const totalAttempts = Object.values(progress.attempts).reduce((sum,a) => sum + a.count,0);
-    $('#main-content').innerHTML = `<section class="welcome-header"><div><div class="eyebrow">ONE STEP AT A TIME</div><h1>${done ? '欢迎回来，继续向前一步。' : '你好，未来的开发者。'}</h1><p>从第一行代码开始，把「看懂了」变成「我会写」。</p></div><span class="date-label">${esc(new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}))}</span></section>
-      <section class="hero"><div class="hero-copy"><div class="eyebrow">YOUR LEARNING JOURNEY</div><h2>每一个小练习，<br>都是一次新的进步。</h2><p>${problems.length} 道循序渐进的练习，${chapters.length} 个主题章节。<br>读一点语法，写一点代码，让知识真正留下来。</p><div class="hero-actions"><a class="button primary" href="#problem/${next?.id || 1}">${progress.lastProblem ? '继续练习' : '开始第一题'} <span>→</span></a><span class="hero-count">已完成 ${done} / ${problems.length} 题</span></div></div><div class="hero-art" aria-hidden="true"><div class="mini-editor"><div class="mini-editor-top"><i></i><i></i><i></i><span>hello_future.py</span></div><pre><span class="purple">def</span> solve(a, b):
-    <span class="purple">return</span> a + b
-
-<span class="green"># 从一个小小的答案开始</span>
-solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker"><span>✓</span>每一次尝试，都算数</div></div></section>
+    const hour = new Date().getHours();
+    const greeting = hour < 5 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+    const todaySubmissions = progress.activity[dayKey()] || 0;
+    const daily = dailyProblem();
+    const dailyDone = dailyClaimed();
+    const weekly = weeklyActivity();
+    const difficultyBuckets = [
+      {label:'入门', keys:['入门','基础']},
+      {label:'进阶', keys:['进阶']},
+      {label:'挑战', keys:['挑战','高手']}
+    ].map(bucket => {
+      const list = problems.filter(p => bucket.keys.includes(p.difficulty));
+      return {label:bucket.label, total:list.length, done:list.filter(p => isAccepted(p.id)).length};
+    });
+    const headline = done ? `${greeting}，欢迎回来。` : '你好，未来的开发者。';
+    const subtitle = done
+      ? todaySubmissions ? `今天已经提交 ${todaySubmissions} 次。保持节奏，也别忘了休息。` : '今天还没提交，先写一行也算开始。'
+      : '从第一行代码开始，把「看懂了」变成「我会写」。';
+    $('#main-content').innerHTML = `<section class="welcome-header"><div><div class="eyebrow">ONE STEP AT A TIME</div><h1>${headline}</h1><p>${subtitle}</p></div><span class="date-label">${esc(new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}))}</span></section>
+      <section class="home-dashboard"><article class="dash-card dash-continue"><div class="dash-head"><span class="eyebrow">CONTINUE</span><span class="dash-pill">${next ? `第 ${next.chapter} 章` : '准备开始'}</span></div><h2>${next ? esc(next.title) : '准备开始'}</h2><p class="dash-meta">${next ? `${esc(next.chapter_title)} · ${esc(next.difficulty || '入门')} · ${language(next)}` : ''}</p><p class="dash-copy">${esc(recommended.reason)}</p><div class="dash-progress"><i style="width:${percent(done,problems.length)}%"></i></div><div class="dash-foot"><small>已完成 ${done} / ${problems.length} 题</small><a class="button primary" href="#problem/${next?.id || 1}">${done ? '继续练习' : '开始第一题'} →</a></div></article><article class="dash-card dash-daily"><div class="dash-head"><span class="eyebrow">DAILY CHALLENGE</span><span class="dash-pill">${dailyDone ? '已完成' : '+50 XP'}</span></div><h2>${daily ? esc(daily.title) : '今日挑战'}</h2><p class="dash-meta">${daily ? `${esc(daily.chapter_title)} · ${esc(daily.difficulty || '入门')} · ${language(daily)}` : ''}</p><p class="dash-copy">每天一道固定题目，完成额外获得经验值。每天 0 点刷新。</p><div class="dash-foot"><small>${dailyDone ? '今天已经完成' : '把今天的挑战留给自己'}</small><a class="button ${dailyDone ? '' : 'primary'}" href="#problem/${daily?.id || 1}">${dailyDone ? '再看一眼' : '接受挑战 →'}</a></div></article><article class="dash-card dash-weekly"><div class="dash-head"><span class="eyebrow">WEEKLY GOAL</span><span class="dash-pill">${weekly.activeDays}/5 天</span></div><div class="weekly-ring" style="--pct:${weekly.pct}%"><b>${weekly.activeDays}</b><small>天有练习</small></div><p class="dash-copy">${weekly.activeDays >= 5 ? '本周目标达成，保持这个节奏。' : `再练习 ${5 - weekly.activeDays} 天就达成本周目标。`}</p><div class="weekly-days">${weekly.days.map(day => `<span class="${day.active ? 'on' : ''}" title="${day.label}：${day.count} 次提交"><i></i><small>${day.label}</small></span>`).join('')}</div></article><button type="button" class="hero-star" data-egg="star" aria-label="一颗小星星" title="✦">✦</button></section>
+      <section class="difficulty-strip panel" aria-label="难度进度"><div class="difficulty-strip-label"><span class="eyebrow">DIFFICULTY</span><b>难度进度</b></div>${difficultyBuckets.map(bucket => `<div class="difficulty-line"><span>${bucket.label}</span><div class="difficulty-bar"><i style="width:${percent(bucket.done,bucket.total)}%"></i></div><small>${bucket.done}/${bucket.total}</small></div>`).join('')}</section>
       <section class="stats-grid" aria-label="学习统计">${[
         ['已完成练习',done,`/ ${problems.length}`,`总进度 ${percent(done,problems.length)}%`,'✓'],
         ['尝试过的题目',attempted,'题','从尝试开始，慢慢变熟练','⌘'],
@@ -134,11 +230,11 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
       ].map(([label,n,unit,sub,icon]) => `<div class="stat-card"><div class="stat-label">${label}<span class="stat-symbol">${icon}</span></div><div class="stat-number">${n}<small>${unit}</small></div><p class="stat-sub">${sub}</p></div>`).join('')}</section>
       <section><div class="section-heading"><div><h2>你的学习路线</h2><p>六个阶段，先学会拆解问题，再独立实现与复盘。</p></div><a href="#roadmap">目标、先修与验收 →</a></div><div class="roadmap-grid">${phases.map((phase,i) => {
         const list = problems.filter(p => p.chapter >= phase.from && p.chapter <= phase.to), n = list.filter(p => isAccepted(p.id)).length;
-        return `<a class="roadmap-card" href="#problems?phase=${i}"><span class="phase-icon">${phase.icon}</span><span class="phase-num">PHASE 0${i+1}</span><h3>${phase.title}</h3><p>${phase.desc}</p><div class="roadmap-progress"><i style="width:${percent(n,list.length)}%"></i></div><div class="roadmap-meta"><span>第 ${phase.from}–${phase.to} 章</span><span>${n} / ${list.length} 题</span></div></a>`;
+        return `<a class="roadmap-card ${i === currentPhase ? 'current' : ''}" href="#problems?phase=${i}"><span class="phase-icon">${phase.icon}</span><span class="phase-num">PHASE 0${i+1}</span>${i === currentPhase ? '<span class="phase-badge">当前阶段</span>' : ''}<h3>${phase.title}</h3><p>${phase.desc}</p><div class="roadmap-progress"><i style="width:${percent(n,list.length)}%"></i></div><div class="roadmap-meta"><span>第 ${phase.from}–${phase.to} 章</span><span>${n} / ${list.length} 题</span></div></a>`;
       }).join('')}</div></section>
       <div class="home-bottom"><section class="recent-panel"><div class="section-heading"><h2>${recent.length ? '最近练习' : '从这些小练习开始'}</h2><a href="#review">错题复习 →</a></div>${(recent.length ? recent : problems.slice(0,3)).map(recentRow).join('')}</section><aside class="tip-panel"><div class="tip-kicker">A LITTLE REMINDER</div><h2>不着急看答案，<br>先和问题待一会儿。</h2><p>把输入、输出和每一步变化写下来。卡住时，先展开第一条提示。</p><button data-action="guide">阅读入门指南 →</button></aside></div>
       <section class="workspace-tools"><a class="button" href="#lab">打开 API 实验室 ↗</a><button class="button" data-action="export">导出进度</button><button class="button" data-action="import">导入进度</button><button class="button" data-action="guide">入门指南</button><button class="button text" data-action="reset-progress">清空学习记录</button></section><p class="home-credit">Contributed by <strong>ksy</strong></p>`;
-    $('.stats-grid').insertAdjacentHTML('afterend',learningInsights());
+    $('.stats-grid').insertAdjacentHTML('afterend',(window.PyStepPlay?.homeCard?.()||'')+learningInsights());
   }
   const stageGuides = [
     {prerequisite:'零基础可开始',goal:'独立编写函数，处理分支、循环、字符串、集合与异常。',milestone:'不用参考答案完成一章；用纸笔追踪一次循环；为函数写出空输入与边界示例。',project:'做一个命令行记账工具：录入、分类、查询与保存。'},
@@ -155,16 +251,34 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
     return {problem:review[0]||last||problems.find(p => !isAccepted(p.id))||problems[0],reason:review.length?'先复习最近的错题或辅助通过题，尝试独立重写。':last?'上次的草稿仍在，先把这道题独立完成。':'沿路线推进下一道练习：先学概念，再验证自己的理解。'};
   }
   function dayKey(date=new Date()) { return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`; }
+  function dailyProblem() {
+    if (!problems.length) return null;
+    let hash = 7;
+    for (const ch of dayKey()) hash = (hash * 33 + ch.charCodeAt(0)) >>> 0;
+    return problems[hash % problems.length];
+  }
+  function dailyClaimed() { return progress.dailyChallenge === dayKey(); }
+  function weeklyActivity() {
+    const days = Array.from({length:7},(_,index) => {
+      const date = new Date(); date.setDate(date.getDate()-6+index);
+      const key = dayKey(date);
+      return {key,label:`${date.getMonth()+1}/${date.getDate()}`,count:progress.activity[key]||0,active:(progress.activity[key]||0)>0};
+    });
+    const activeDays = days.filter(day => day.active).length;
+    return {days,activeDays,pct:Math.min(100,Math.round(activeDays/5*100))};
+  }
   function learningInsights() {
-    const recommended = recommendedProblem(), weak = chapters.map(c => ({...c,failed:problems.filter(p => p.chapter===c.id && isReview(p.id)).length})).filter(c => c.failed).sort((a,b)=>b.failed-a.failed).slice(0,3);
+    const weak = chapters.map(c => ({...c,failed:problems.filter(p => p.chapter===c.id && isReview(p.id)).length})).filter(c => c.failed).sort((a,b)=>b.failed-a.failed).slice(0,3);
     const days = Array.from({length:14},(_,i) => { const d = new Date(); d.setDate(d.getDate()-13+i); return {key:dayKey(d),label:`${d.getMonth()+1}/${d.getDate()}`}; });
     const total = days.reduce((n,d)=>n+(progress.activity[d.key]||0),0), active = days.filter(d => progress.activity[d.key]).length;
-    return `<section class="insights-grid"><article class="recommend-card"><div class="eyebrow">YOUR NEXT STEP</div><h2>${recommended.problem ? esc(recommended.problem.title) : '准备开始'}</h2><p>${recommended.reason}</p><a class="button primary" href="#problem/${recommended.problem?.id||1}">开始这一步 →</a></article><article class="activity-card panel"><div class="section-heading"><h2>最近 14 天</h2><span>${active} 天有提交 · ${total} 次</span></div><div class="activity-chart" aria-label="最近十四天真实提交次数">${days.map(d => `<div title="${d.key}：${progress.activity[d.key]||0} 次提交"><span style="height:${Math.max(4,Math.min(56,(progress.activity[d.key]||0)*8))}px" class="${progress.activity[d.key]?'has-activity':''}"></span><small>${d.label}</small></div>`).join('')}</div><p class="muted">自此版本起逐日记录。旧版累计记录保留，不推算历史天数。</p></article></section><section class="weak-chapters panel"><div><h2>把薄弱点练扎实</h2><p>${weak.length?'按待复习题数推荐章节，包含辅助通过的题。':'暂无待复习错题。提交失败后，会在这里推荐对应章节。'}</p></div><div>${weak.map(c=>`<a class="button" href="#review?chapter=${c.id}">${esc(c.title)} <span>${c.failed} 题待复习 →</span></a>`).join('')||'<a class="button" href="#roadmap">查看学习路线 →</a>'}</div></section>`;
+    return `<section class="insights-grid single"><article class="activity-card panel"><div class="section-heading"><h2>最近 14 天</h2><span>${active} 天有提交 · ${total} 次</span></div><div class="activity-chart" aria-label="最近十四天真实提交次数">${days.map(d => `<div title="${d.key}：${progress.activity[d.key]||0} 次提交"><span style="height:${Math.max(4,Math.min(56,(progress.activity[d.key]||0)*8))}px" class="${progress.activity[d.key]?'has-activity':''}"></span><small>${d.label}</small></div>`).join('')}</div><p class="muted">自此版本起逐日记录。旧版累计记录保留，不推算历史天数。</p></article></section><section class="weak-chapters panel"><div><h2>把薄弱点练扎实</h2><p>${weak.length?'按待复习题数推荐章节，包含辅助通过的题。':'暂无待复习错题。提交失败后，会在这里推荐对应章节。'}</p></div><div>${weak.map(c=>`<a class="button" href="#review?chapter=${c.id}">${esc(c.title)} <span>${c.failed} 题待复习 →</span></a>`).join('')||'<a class="button" href="#roadmap">查看学习路线 →</a>'}</div></section>`;
   }
   function renderRoadmap() {
+    const currentProblem = recommendedProblem().problem;
+    const currentPhaseIndex = phases.findIndex(phase => currentProblem && currentProblem.chapter >= phase.from && currentProblem.chapter <= phase.to);
     $('#main-content').innerHTML = `<div class="page-heading"><div><div class="eyebrow">LEARN · APPLY · REFLECT</div><h1>一条能学，也能练的路线。</h1><p>从第一行代码到秋招与竞赛进阶。按先修知识选择起点，以独立实现和复盘检验理解。</p></div><a class="button primary" href="#problem/${recommendedProblem().problem?.id||1}">继续学习 →</a></div><section class="learning-loop panel"><span><b>01</b> 学概念<small>目标与先修知识</small></span><i>→</i><span><b>02</b> 拆示例<small>追踪输入到输出</small></span><i>→</i><span><b>03</b> 引导练习<small>分步提示与反馈</small></span><i>→</i><span><b>04</b> 独立实践<small>重写、提交、复盘</small></span></section><div class="stage-list">${phases.map((phase,i)=>{
       const guide=stageGuides[i], list=problems.filter(p=>p.chapter>=phase.from&&p.chapter<=phase.to), done=list.filter(p=>isAccepted(p.id)).length, next=list.find(p=>!isAccepted(p.id))||list[0];
-      return `<article class="stage-card panel" id="stage-${i}"><div class="stage-index">0${i+1}</div><div class="stage-content"><div class="section-heading"><div><span class="eyebrow">第 ${phase.from}–${phase.to} 章 · ${done}/${list.length} 已通过</span><h2>${phase.title}</h2></div><a class="button" href="#problem/${next?.id||1}">${done===list.length?'重新练习':'进入阶段'} →</a></div><p class="stage-goal">${guide.goal}</p><div class="stage-prerequisite">先修建议 · ${guide.prerequisite}</div><div class="stage-milestones"><div><h3>阶段自检</h3><p>${guide.milestone}</p></div><div><h3>迁移实践</h3><p>${guide.project}</p></div></div><details><summary>查看本阶段 ${chapters.filter(c=>c.id>=phase.from&&c.id<=phase.to).length} 个章节</summary><div class="chapter-path">${chapters.filter(c=>c.id>=phase.from&&c.id<=phase.to).map(c=>`<a href="#problems?chapter=${c.id}"><span>${chapterDone(c.id)?'✓':pad(c.id)}</span><b>${esc(c.title)}</b><small>${problems.filter(p=>p.chapter===c.id&&isAccepted(p.id)).length}/${c.count} →</small></a>`).join('')}</div></details></div></article>`;
+      return `<article class="stage-card panel ${i === currentPhaseIndex ? 'current' : ''}" id="stage-${i}"><div class="stage-index">0${i+1}</div><div class="stage-content"><div class="section-heading"><div><span class="eyebrow">第 ${phase.from}–${phase.to} 章 · ${done}/${list.length} 已通过</span><h2>${phase.title}${i === currentPhaseIndex ? '<span class="stage-badge">当前阶段</span>' : ''}</h2></div><a class="button" href="#problem/${next?.id||1}">${done===list.length?'重新练习':'进入阶段'} →</a></div><p class="stage-goal">${guide.goal}</p><div class="stage-prerequisite">先修建议 · ${guide.prerequisite}</div><div class="stage-milestones"><div><h3>阶段自检</h3><p>${guide.milestone}</p></div><div><h3>迁移实践</h3><p>${guide.project}</p></div></div><details><summary>查看本阶段 ${chapters.filter(c=>c.id>=phase.from&&c.id<=phase.to).length} 个章节</summary><div class="chapter-path">${chapters.filter(c=>c.id>=phase.from&&c.id<=phase.to).map(c=>`<a href="#problems?chapter=${c.id}"><span>${chapterDone(c.id)?'✓':pad(c.id)}</span><b>${esc(c.title)}</b><small>${problems.filter(p=>p.chapter===c.id&&isAccepted(p.id)).length}/${c.count} →</small></a>`).join('')}</div></details></div></article>`;
     }).join('')}</div><p class="roadmap-note">通过测试表示当前题目的实现满足测试要求。进阶能力还需要新题迁移、项目实践和持续复盘。</p>`;
   }
   const trainingPresets = {
@@ -250,28 +364,61 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
       const p=problems.find(p=>p.id===s.problemId), locked=trainingLocked(s.problemId);return `<article class="panel history-card"><div class="history-card-top"><div><a href="#problem/${s.problemId}">${s.problemId}. ${esc(p?.title||'练习')}</a><p>${new Date(s.at).toLocaleString('zh-CN')} · ${s.assisted?'使用辅助':'未标记辅助'}${s.trainingId?' · 限时训练':''}</p></div><span class="tag ${s.status==='accepted'?'accepted-tag':''}">${esc(s.status)} · ${s.passed}/${s.total}</span></div><p class="history-feedback">${esc(s.feedback)}</p>${locked?'<p class="muted">本场训练进行中，此题历史代码暂时隐藏。</p>':`<details><summary>查看代码快照 · ${Math.round(s.duration)} ms</summary><pre><code>${esc(s.code)}</code></pre><button class="button small" data-restore="${esc(s.id)}">恢复到编辑器</button></details>`}</article>`;
     }).join(''):'<div class="panel empty-state"><h3>从下一次提交开始记录</h3><p>点击「提交检查」后，这里会保存代码与反馈。旧版的累计记录保留，但无法还原过去的代码。</p><a class="button primary" href="#problems">去练习 →</a></div>'}</div>`;$('#history-filter').onchange=e=>location.hash=`history${e.target.value?'?problem='+e.target.value:''}`;
   }
+  function catalogDaily() {
+    const daily = dailyProblem();
+    if (!daily) return '';
+    const done = dailyClaimed();
+    return `<section class="catalog-daily"><span class="daily-kicker">DAILY CHALLENGE</span><b>${esc(daily.title)}</b><small>${esc(daily.chapter_title)} · ${esc(daily.difficulty || '入门')} · ${language(daily)}</small><span class="daily-reward">${done ? '今日已完成' : '+50 XP'}</span><a class="button small" href="#problem/${daily.id}">${done ? '再看一眼' : '去挑战 →'}</a></section>`;
+  }
+  function catalogContinue() {
+    const next = recommendedProblem().problem;
+    if (!next) return '';
+    const done = problems.filter(p => isAccepted(p.id)).length;
+    const completedChapters = chapters.filter(c => problems.filter(p => p.chapter === c.id).every(p => isAccepted(p.id))).length;
+    const overall = percent(done, problems.length);
+    const allDone = done === problems.length;
+    const heading = allDone ? '题库已全部完成，去复盘或挑战训练' : done === 0 ? `从第 ${pad(next.id)} 题开始` : `继续第 ${pad(next.id)} 题 · ${esc(next.title)}`;
+    const cta = allDone ? '查看错题' : done === 0 ? '开始这一题' : '继续练习';
+    const href = allDone ? '#review' : `#problem/${next.id}`;
+    return `<section class="catalog-continue panel"><div class="catalog-ring" style="--pct:${overall}%"><b>${overall}%</b><small>总进度</small></div><div class="catalog-continue-copy"><div class="eyebrow">YOUR NEXT STEP</div><h2>${heading}</h2><p>第 ${next.chapter} 章 · ${esc(next.chapter_title)} · ${language(next)} · ${esc(next.difficulty || '入门')}</p><div class="catalog-progress"><i style="width:${overall}%"></i></div><small>已完成 ${done} / ${problems.length} 题 · 完成 ${completedChapters} / ${chapters.length} 章</small></div><div class="catalog-continue-actions"><a class="button primary" href="${href}">${cta} →</a>${allDone ? '<a class="button" href="#training">限时训练</a>' : '<a class="button" href="#review">错题复习</a>'}</div></section>`;
+  }
   function renderCatalog(kind, params) {
-    const selected = {q:params.get('q') || '',chapter:params.get('chapter') || '',phase:params.get('phase') || '',status:params.get('status') || '',difficulty:params.get('difficulty') || '',language:params.get('language') || ''};
+    const selected = {q:params.get('q') || '',chapter:params.get('chapter') || '',phase:params.get('phase') || '',status:params.get('status') || '',difficulty:params.get('difficulty') || '',language:params.get('language') || '',tag:params.get('tag') || '',sort:params.get('sort') || ''};
     const heading = {problems:['练习题库','每一题都是一个小台阶。按顺序练习，也可以选择感兴趣的主题。'],favorites:['我的收藏','把值得反复练习的题目，留在这里。'],review:['错题复习','复习未通过题目，以及看过提示或答案后需要独立重写的题目。']}[kind];
-    $('#main-content').innerHTML = `<div class="page-heading"><div><div class="eyebrow">PRACTICE MAKES PROGRESS</div><h1>${heading[0]}</h1><p>${heading[1]}</p></div><a class="button" href="#home">学习路线 ↗</a></div><div class="catalog-layout"><aside class="chapter-list" aria-label="章节筛选"><h3>全部 ${chapters.length} 个章节</h3><button class="chapter-button ${!selected.chapter ? 'active' : ''}" data-chapter=""><span>全部章节</span><small>${problems.length} 题</small></button>${chapters.map(c => `<button class="chapter-button ${Number(selected.chapter) === c.id ? 'active' : ''}" data-chapter="${c.id}"><b>${pad(c.id)}</b><span>${esc(c.title)}</span><small>${problems.filter(p => p.chapter === c.id && isAccepted(p.id)).length}/${c.count}</small></button>`).join('')}</aside><section class="catalog-main"><div class="filters"><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="field" type="search" placeholder="搜索题号、标题或知识点…" aria-label="搜索题目" value="${esc(selected.q)}"></label><select id="filter-phase" class="field" aria-label="学习阶段"><option value="">全部阶段</option>${phases.map((p,i) => `<option value="${i}">${p.title}</option>`).join('')}</select><select id="filter-chapter" class="field chapter-select" style="display:none" aria-label="章节"><option value="">全部章节</option>${chapters.map(c => `<option value="${c.id}">${pad(c.id)} ${esc(c.title)}</option>`).join('')}</select><select id="filter-status" class="field" aria-label="完成状态"><option value="">全部状态</option><option value="new">未开始</option><option value="attempted">已尝试</option><option value="accepted">已完成</option></select><select id="filter-difficulty" class="field" aria-label="难度"><option value="">全部难度</option>${[...new Set(problems.map(p => p.difficulty))].map(d => `<option>${esc(d)}</option>`).join('')}</select><select id="filter-language" class="field" aria-label="语言"><option value="">全部语言</option><option value="python">Python</option><option value="sql">SQL</option><option value="javascript">JavaScript</option></select><button class="button small" id="clear-filters">重置筛选</button></div><p class="result-count" id="result-count" aria-live="polite"></p><div id="problem-list"></div></section></div>`;
-    for (const key of ['phase','chapter','status','difficulty','language']) $(`#filter-${key}`).value = selected[key];
-    const updateList = () => {
+    $('#main-content').innerHTML = `<div class="page-heading"><div><div class="eyebrow">PRACTICE MAKES PROGRESS</div><h1>${heading[0]}</h1><p>${heading[1]}</p></div><div class="catalog-heading-actions"><a class="button" href="#home">学习路线 ↗</a><button class="button" id="random-problem" type="button">随机一题</button></div></div>${kind === 'problems' ? catalogDaily() + catalogContinue() : ''}<div class="catalog-layout"><aside class="chapter-list" aria-label="章节筛选"><h3>全部 ${chapters.length} 个章节</h3><button class="chapter-button ${!selected.chapter ? 'active' : ''}" data-chapter=""><span>全部章节<i class="chapter-progress"><em style="width:${percent(problems.filter(p => isAccepted(p.id)).length, problems.length)}%"></em></i></span><small>${problems.length} 题</small></button>${chapters.map(c => { const done = problems.filter(p => p.chapter === c.id && isAccepted(p.id)).length; return `<button class="chapter-button ${Number(selected.chapter) === c.id ? 'active' : ''}" data-chapter="${c.id}"><b>${pad(c.id)}</b><span>${esc(c.title)}<i class="chapter-progress"><em style="width:${percent(done, c.count)}%"></em></i></span><small>${done}/${c.count}</small></button>`; }).join('')}</aside><section class="catalog-main"><div class="filters"><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="field" type="search" placeholder="搜索题号、标题或知识点…" aria-label="搜索题目" value="${esc(selected.q)}"></label><select id="filter-phase" class="field" aria-label="学习阶段"><option value="">全部阶段</option>${phases.map((p,i) => `<option value="${i}">${p.title}</option>`).join('')}</select><select id="filter-chapter" class="field chapter-select" style="display:none" aria-label="章节"><option value="">全部章节</option>${chapters.map(c => `<option value="${c.id}">${pad(c.id)} ${esc(c.title)}</option>`).join('')}</select><select id="filter-status" class="field" aria-label="完成状态"><option value="">全部状态</option><option value="new">未开始</option><option value="attempted">已尝试</option><option value="accepted">已完成</option></select><select id="filter-difficulty" class="field" aria-label="难度"><option value="">全部难度</option>${[...new Set(problems.map(p => p.difficulty))].map(d => `<option>${esc(d)}</option>`).join('')}</select><select id="filter-language" class="field" aria-label="语言"><option value="">全部语言</option><option value="python">Python</option><option value="sql">SQL</option><option value="javascript">JavaScript</option></select><select id="filter-tag" class="field" aria-label="知识点"><option value="">全部知识点</option>${[...new Set(problems.flatMap(p => p.tags || []))].sort().map(tag => `<option value="${esc(tag)}">${esc(tag)}</option>`).join('')}</select><select id="filter-sort" class="field" aria-label="排序"><option value="">默认顺序</option><option value="unfinished">未完成优先</option><option value="difficulty">难度从易到难</option><option value="recent">最近练习</option></select><button class="button small" id="clear-filters">重置筛选</button></div><p class="result-count" id="result-count" aria-live="polite"></p><div id="problem-list"></div></section></div>`;
+    for (const key of ['phase','chapter','status','difficulty','language','tag','sort']) $(`#filter-${key}`).value = selected[key];
+    let visibleCount = 40;
+    const updateList = (reset = true) => {
+      if (reset) visibleCount = 40;
       selected.q = $('#search').value;
-      for (const key of ['phase','chapter','status','difficulty','language']) selected[key] = $(`#filter-${key}`).value;
+      for (const key of ['phase','chapter','status','difficulty','language','tag','sort']) selected[key] = $(`#filter-${key}`).value;
       const phase = selected.phase === '' ? null : phases[Number(selected.phase)];
       const q = selected.q.toLocaleLowerCase().trim();
-      const list = problems.filter(p => (kind !== 'favorites' || isStarred(p.id)) && (kind !== 'review' || isReview(p.id)) && (!selected.chapter || p.chapter === Number(selected.chapter)) && (!phase || p.chapter >= phase.from && p.chapter <= phase.to) && (!selected.status || statusOf(p.id) === selected.status) && (!selected.difficulty || p.difficulty === selected.difficulty) && (!selected.language || (p.language || 'python') === selected.language) && (!q || `${p.id} ${p.title} ${p.chapter_title} ${(p.tags || []).join(' ')} ${p.description}`.toLocaleLowerCase().includes(q)));
-      $('#result-count').textContent = `共 ${list.length} 道练习 · ✓ 已完成　◔ 已尝试　○ 未开始`;
-      $('#problem-list').innerHTML = list.length ? `<div class="problem-table"><div class="problem-table-head"><span>状态</span><span>题目 / 知识点</span><span>难度</span><span class="language-tag">语言</span><span>收藏</span></div>${list.map(p => `<div class="problem-row" data-problem="${p.id}">${statusIcon(p.id)}<div class="problem-name"><a href="#problem/${p.id}">${pad(p.id)}. ${esc(p.title)}</a><small>第 ${p.chapter} 章 · ${esc(p.chapter_title)}</small></div>${difficulty(p)}<span class="language-tag">${language(p)}</span>${starButton(p.id)}</div>`).join('')}</div>` : `<div class="panel empty-state"><div class="empty-icon">${kind === 'favorites' ? '☆' : '◎'}</div><h3>${kind === 'review' && !q ? '这里暂时没有待复习的错题' : '还没有匹配的练习'}</h3><p>${kind === 'favorites' ? '点击题目旁的星星，即可加入收藏。' : '试着切换章节或清除筛选条件。'}</p><a class="button" href="#problems">浏览全部题库 →</a></div>`;
+      const list = problems.filter(p => (kind !== 'favorites' || isStarred(p.id)) && (kind !== 'review' || isReview(p.id)) && (!selected.chapter || p.chapter === Number(selected.chapter)) && (!phase || p.chapter >= phase.from && p.chapter <= phase.to) && (!selected.status || statusOf(p.id) === selected.status) && (!selected.difficulty || p.difficulty === selected.difficulty) && (!selected.language || (p.language || 'python') === selected.language) && (!selected.tag || (p.tags || []).includes(selected.tag)) && (!q || `${p.id} ${p.title} ${p.chapter_title} ${(p.tags || []).join(' ')} ${p.description}`.toLocaleLowerCase().includes(q)));
+      const difficultyRank = {'入门':0,'进阶':1,'挑战':2};
+      if (selected.sort === 'difficulty') list.sort((a,b) => (difficultyRank[a.difficulty] ?? 3) - (difficultyRank[b.difficulty] ?? 3) || a.id - b.id);
+      else if (selected.sort === 'recent') list.sort((a,b) => (progress.attempts[b.id]?.lastAt || 0) - (progress.attempts[a.id]?.lastAt || 0) || a.id - b.id);
+      else if (selected.sort === 'unfinished') list.sort((a,b) => (Number(isAccepted(a.id)) - Number(isAccepted(b.id))) || a.id - b.id);
+      const shown = Math.min(visibleCount, list.length);
+      const challenge = dailyProblem();
+      $('#result-count').textContent = `共 ${list.length} 道练习 · 已显示 ${shown} 道 · ✓ 已完成　◔ 已尝试　○ 未开始`;
+      const table = `<div class="problem-table"><div class="problem-table-head"><span>状态</span><span>题目 / 知识点</span><span>难度</span><span class="language-tag">语言</span><span>收藏</span></div>${list.slice(0, shown).map(p => `<div class="problem-row" data-problem="${p.id}">${statusIcon(p.id)}<div class="problem-name"><a href="#problem/${p.id}">${pad(p.id)}. ${esc(p.title)}</a>${p.id === challenge?.id ? '<span class="daily-badge">今日挑战</span>' : ''}<small>第 ${p.chapter} 章 · ${esc(p.chapter_title)}</small></div>${difficulty(p)}<span class="language-tag">${language(p)}</span>${starButton(p.id)}</div>`).join('')}</div>`;
+      const more = list.length > shown ? `<div class="catalog-more"><span>已显示 ${shown} / ${list.length}</span><button class="button small" id="load-more">加载更多 →</button></div>` : '';
+      $('#problem-list').innerHTML = list.length ? `${table}${more}` : `<div class="panel empty-state"><div class="empty-icon">${kind === 'favorites' ? '☆' : '◎'}</div><h3>${kind === 'review' && !q ? '这里暂时没有待复习的错题' : '还没有匹配的练习'}</h3><p>${kind === 'favorites' ? '点击题目旁的星星，即可加入收藏。' : '试着切换章节或清除筛选条件。'}</p><a class="button" href="#problems">浏览全部题库 →</a></div>`;
+      if ($('#load-more')) $('#load-more').onclick = () => { visibleCount = Math.min(list.length, visibleCount + 40); updateList(false); };
       const query = new URLSearchParams(Object.entries(selected).filter(([,v]) => v !== '')).toString();
       history.replaceState(null,'',`#${kind}${query ? '?' + query : ''}`);
       $$('.chapter-button').forEach(b => b.classList.toggle('active',b.dataset.chapter === selected.chapter));
     };
-    $('#search').addEventListener('input',updateList);
-    $$('.filters select').forEach(s => s.addEventListener('change',updateList));
-    $$('.chapter-button').forEach(b => b.addEventListener('click',() => { $('#filter-chapter').value = b.dataset.chapter; $('#filter-phase').value = ''; updateList(); }));
-    $('#clear-filters').onclick = () => { $('#search').value = ''; $$('.filters select').forEach(s => s.value = ''); updateList(); };
-    updateList();
+    $('#search').addEventListener('input',() => updateList(true));
+    $$('.filters select').forEach(s => s.addEventListener('change',() => updateList(true)));
+    $$('.chapter-button').forEach(b => b.addEventListener('click',() => { $('#filter-chapter').value = b.dataset.chapter; $('#filter-phase').value = ''; updateList(true); }));
+    $('#clear-filters').onclick = () => { $('#search').value = ''; $$('.filters select').forEach(s => s.value = ''); updateList(true); };
+    if ($('#random-problem')) $('#random-problem').onclick = () => {
+      const picked = problems[Math.floor(Math.random() * problems.length)];
+      if (picked) location.hash = `problem/${picked.id}`;
+    };
+    updateList(true);
   }
   function dependencyBanner(p) {
     const req = [...(p.requires || [])]; if (p.language === 'javascript' && !req.includes('node')) req.push('node');
@@ -307,7 +454,7 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
     resultTab = 'tests';
     main.insertAdjacentHTML('afterbegin',`<nav class="activity-bar" aria-label="工作台导航"><a href="#home" class="activity-brand" title="返回学习总览" aria-label="返回学习总览">p</a><button class="activity-icon active" data-activity="lesson" title="题目与课堂" aria-label="题目与课堂">▤</button><a class="activity-icon" href="#problems" title="搜索题库" aria-label="搜索题库">⌕</a><button class="activity-icon" data-activity="hints" title="分步提示" aria-label="分步提示">◇</button><button class="activity-icon" data-activity="notes" title="学习笔记" aria-label="学习笔记">✎</button><a class="activity-icon" href="#lab" title="API 实验室" aria-label="API 实验室">⇄</a><button class="activity-icon activity-help" data-action="guide" title="入门指南" aria-label="入门指南">?</button></nav>`);
     $('.practice-top').classList.add('workbench-commandbar');
-    $('.practice-top').insertAdjacentHTML('beforeend','<div class="workbench-run-actions"><button class="button" id="toolbar-run" title="运行示例（Ctrl + Enter）">▷ 运行</button><button class="button primary" id="toolbar-submit">✓ 提交检查</button></div>');
+    $('.practice-top').insertAdjacentHTML('beforeend','<div class="workbench-run-actions"><button class="button" id="toolbar-run" title="运行示例（Ctrl + Enter）">▷ 运行</button><button class="button primary" id="toolbar-submit">✓ 提交检查</button><button class="button" id="toolbar-ask" title="向 DeepSeek 提问，自动带上当前题目和代码">? 问 AI</button></div>');
     if ((p.language || 'python') === 'python') $('#toolbar-run').insertAdjacentHTML('beforebegin','<button class="button" id="toolbar-trace" title="运行第一个示例或自定义输入，观察每行执行前的变量">◎ 逐步观察</button>');
     $('.problem-panel').insertAdjacentHTML('afterbegin',`<div class="explorer-heading"><span>资源管理器 · 学习任务</span><span>···</span></div><div class="explorer-folder">⌄ &nbsp;第 ${pad(p.chapter)} 章 · ${esc(p.chapter_title)}</div><div class="explorer-file"><span class="file-icon markdown-icon">M↓</span> README.md <span>题目说明</span></div>`);
     $('.editor-heading').classList.add('editor-filebar');
@@ -318,6 +465,11 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
     $('.results-heading').innerHTML = `<div class="workbench-panel-tabs" role="tablist" aria-label="运行面板">${[['problems','问题'],['output','输出'],['terminal','执行日志'],['tests','测试']].map(([key,label]) => `<button role="tab" class="workbench-panel-tab ${key === 'tests' ? 'active' : ''}" data-result-tab="${key}" aria-selected="${key === 'tests'}">${label}</button>`).join('')}</div><span>本地执行</span>`;
     main.insertAdjacentHTML('beforeend',`<div class="workbench-statusbar"><span class="statusbar-left">⌘ 本地工作区 <span class="statusbar-connection">✓ 已连接</span></span><span class="statusbar-right"><span id="cursor-status">行 1，列 1</span><span>空格: 4</span><span>UTF-8</span><span>${language(p)}</span></span></div>`);
     $('#toolbar-run').onclick = () => execute('run'); $('#toolbar-submit').onclick = () => execute('submit');
+    if ($('#toolbar-ask')) $('#toolbar-ask').onclick = () => {
+      const toggle = $('#ask-toggle');
+      if (toggle && $('#ask-panel')?.hidden) toggle.click();
+      setTimeout(() => $('#ask-input')?.focus(), 60);
+    };
     if ($('#toolbar-trace')) {
       $('#toolbar-trace').onclick = () => execute('trace');
       $('.workbench-panel-tabs').insertAdjacentHTML('beforeend','<button role="tab" class="workbench-panel-tab" data-result-tab="trace" aria-selected="false">变量观察</button>');
@@ -339,16 +491,8 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
   function highlightCode() {
     const editor = $('#code-editor'), highlight = $('#code-highlight'); if (!editor || !highlight) return;
     const lang = current?.language || 'python';
-    const keywords = new Set((lang === 'sql' ? 'SELECT FROM WHERE AND OR NOT AS JOIN LEFT RIGHT INNER OUTER ON GROUP BY HAVING ORDER ASC DESC LIMIT OFFSET DISTINCT WITH UNION ALL CASE WHEN THEN ELSE END IS NULL IN LIKE BETWEEN EXISTS OVER PARTITION CREATE TABLE INSERT INTO VALUES COUNT SUM AVG MIN MAX' : lang === 'javascript' ? 'async await function return const let var if else for while do break continue switch case default class new this throw try catch finally typeof instanceof in of import from export true false null undefined' : 'def return if else elif for while in not and or is None True False import from as class try except finally raise with pass break continue lambda yield global nonlocal assert del async await').split(' '));
-    const builtins = new Set('solve print len range enumerate zip list dict set tuple str int float bool sum min max sorted reversed abs round map filter isinstance any all input open console log JSON Math Array Object Number String Promise'.split(' '));
-    const tokenPattern = lang === 'python' ? /("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\n]*|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g : lang === 'sql' ? /('(?:''|[^'])*'|"(?:""|[^"])*"|--[^\n]*|\/\*[\s\S]*?\*\/|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g : /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\/|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][\w$]*\b)/g;
-    let offset = 0, html = '';
-    for (const match of editor.value.matchAll(tokenPattern)) {
-      const word = match[0]; html += esc(editor.value.slice(offset,match.index));
-      const type = /^(#|\/\/|\/\*|--)/.test(word) ? 'comment' : /^["'`]/.test(word) ? 'string' : /^\d/.test(word) ? 'number' : keywords.has(lang === 'sql' ? word.toUpperCase() : word) ? 'keyword' : builtins.has(word) ? 'function' : '';
-      html += type ? `<span class="syntax-${type}">${esc(word)}</span>` : esc(word); offset = match.index + word.length;
-    }
-    highlight.innerHTML = html + esc(editor.value.slice(offset)) + '\n'; syncHighlight();
+    const html = window.PyStepSyntax ? window.PyStepSyntax.highlight(editor.value, lang) : esc(editor.value);
+    highlight.innerHTML = html + '\n'; syncHighlight();
   }
   function syncHighlight() {
     const editor = $('#code-editor'), highlight = $('#code-highlight'); if (!editor || !highlight) return;
@@ -401,16 +545,22 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
     const entries=[...commands.filter(c=>!query||c.title.toLocaleLowerCase().includes(query)),...matches].slice(0,20);
     $('#command-results').innerHTML=entries.length?entries.map((entry,i)=>`<a class="command-result ${i===0?'selected':''}" href="${entry.href}" data-command-index="${i}"><span>${esc(entry.title)}<small>${esc(entry.subtitle)}</small></span><span>↵</span></a>`).join(''):'<p class="empty-state">没有匹配项。试试题号或关键词。</p>';
   }
+  function problemHistory(p) {
+    const items = progress.submissions.filter(s => s.problemId === p.id).slice(0,3);
+    if (!items.length) return '';
+    return `<section class="content-section problem-history"><h3><span class="section-mark">↺</span> 最近提交 <a href="#history?problem=${p.id}">全部记录 →</a></h3>${items.map(s => `<div class="problem-history-row"><span class="tag ${s.status === 'accepted' ? 'accepted-tag' : ''}">${s.status === 'accepted' ? '通过' : '未通过'}</span><div><b>${s.passed}/${s.total} 个测试</b><small>${new Date(s.at).toLocaleString('zh-CN')} · ${Math.round(s.duration)} ms${s.assisted ? ' · 辅助' : ''}</small></div>${s.trainingId ? '<span class="tag">训练</span>' : ''}</div>`).join('')}</section>`;
+  }
   function renderDetail() {
     const p = current, body = $('#problem-body'); if (!p || !body) return;
     $$('.panel-tab').forEach(b => { b.classList.toggle('active',b.dataset.tab === detailTab); b.setAttribute('aria-selected',String(b.dataset.tab === detailTab)); });
     body.setAttribute('aria-labelledby',`tab-${detailTab}`);
-    const heading = `<div class="problem-heading"><h1><span class="problem-id">${pad(p.id)}.</span>${esc(p.title)}</h1></div><div class="problem-tags">${difficulty(p)}<span class="tag">${language(p)}</span>${(p.requires || []).map(r => `<span class="tag">${esc(r)} ${meta.dependencies?.[r]?.available ? '✓' : '待安装'}</span>`).join('')}<span class="tag">第 ${p.chapter} 章</span>${isAccepted(p.id) ? '<span class="tag accepted-tag">✓ 已通过</span>' : ''}${progress.assistance[p.id] ? '<span class="tag assistance-tag">辅助练习 · 待独立重写</span>' : ''}</div>`;
+    const heading = `<div class="problem-heading"><h1><span class="problem-id">${pad(p.id)}.</span>${esc(p.title)}</h1></div><div class="problem-tags">${difficulty(p)}<span class="tag">${language(p)}</span>${(p.requires || []).map(r => `<span class="tag">${esc(r)} ${meta.dependencies?.[r]?.available ? '✓' : '待安装'}</span>`).join('')}<span class="tag">第 ${p.chapter} 章</span>${p.id === dailyProblem()?.id ? `<span class="tag daily-tag">${dailyClaimed() ? '今日挑战 ✓' : '今日挑战 · +50 XP'}</span>` : ''}${(progress.attempts[p.id]?.count || 0) ? `<span class="tag">尝试 ${progress.attempts[p.id].count} 次</span>` : ''}${isAccepted(p.id) ? '<span class="tag accepted-tag">✓ 已通过</span>' : ''}${progress.assistance[p.id] ? '<span class="tag assistance-tag">辅助练习 · 待独立重写</span>' : ''}</div>`;
     if (detailTab === 'lesson') body.innerHTML = `${heading}${teachingIntro(p)}<section class="content-section" id="lesson-concept"><h3><span class="section-mark">01</span> 先学一点：小课堂</h3><div class="prose">${markdown(p.concept)}</div></section><section class="content-section"><h3><span class="section-mark">02</span> 你的任务</h3><div class="prose">${markdown(p.description)}</div></section>${p.parameters?.length ? `<section class="content-section"><h3>参数说明</h3><div class="table-scroll"><table class="parameter-table"><thead><tr><th>参数</th><th>类型</th><th>含义</th></tr></thead><tbody>${p.parameters.map(a => `<tr><td><code>${esc(a.name)}</code></td><td>${esc(a.type)}</td><td>${esc(a.description)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}${p.setup_sql ? `<section class="content-section"><h3>数据表结构</h3><div class="prose"><pre><code>${esc(p.setup_sql)}</code></pre></div><p class="muted">测试会把示例参数中的行插入对应数据表，然后执行你的查询。请按题目要求排序结果。</p></section>` : ''}<section class="content-section" id="lesson-examples"><h3><span class="section-mark">03</span> 看看示例</h3>${(p.examples || []).map((ex,i) => `<div class="example-card"><strong>示例 ${i+1}</strong><div class="example-line"><span>输入</span><code>${esc(p.execution_mode === 'stdin' ? ex.stdin : json(ex.args))}</code></div><div class="example-line"><span>输出</span><code>${esc(p.execution_mode === 'stdin' ? ex.expected : json(ex.expected))}</code></div></div>`).join('')}</section><div class="lesson-callout content-section"><h3>${p.execution_mode === 'stdin' ? 'ACM 模式：完整程序，标准输入输出' : p.language === 'sql' ? '写出真实 SQL 查询' : p.language === 'javascript' ? '在 Node.js 中运行 solve' : '小提醒：return 和 print 不一样'}</h3><p>${p.execution_mode === 'stdin' ? '直接编写可执行脚本，用 input() 或 sys.stdin.buffer 读取标准输入，用 print() 输出答案。判题按空白分隔比较输出，忽略多余空格和换行；数值文本严格匹配。调试信息写到 stderr。' : p.language === 'sql' ? '直接编写 SELECT / WITH 查询即可；查询结果按行组成数组返回。' : p.language === 'javascript' ? '返回题目要求的结果。Node.js 没有浏览器 DOM；HTML / CSS 题比较返回的字符串，不验证页面渲染效果。' : '用 return 返回题目要求的结果；print 只会显示在标准输出中。平台会自动调用 solve，无需手动读取 input()。'}</p></div>`;
     if (trainingLocked(p.id) && ['hints','solution'].includes(detailTab)) { body.innerHTML = `${heading}<div class="solution-cover"><span class="cover-icon">◷</span><h3>本场训练，给自己独立思考的空间</h3><p>训练结束后，提示与参考答案会恢复。<br>可以返回课堂查看概念与公开示例。</p><a class="button" href="#training">返回训练 →</a></div>`; return; }
     if (detailTab === 'hints') body.innerHTML = `${heading}<div class="lesson-callout"><h3>一点一点接近答案</h3><p>先读一条提示，回到编辑器试一试。下一条会给出更具体的方向。</p></div>${(p.hints || []).slice(0,hintCount).map((h,i) => `<div class="hint-card"><h3>提示 ${i+1} / ${(p.hints || []).length}</h3><div class="prose">${markdown(h)}</div></div>`).join('')}${hintCount < (p.hints || []).length ? `<button class="hint-action" data-action="next-hint">${hintCount ? '再给我一点提示' : '展开第一条提示'} ＋</button>` : '<p class="muted">已经展开全部提示。试着把思路变成代码吧。</p>'}`;
     if (detailTab === 'solution') body.innerHTML = `${heading}${solutionVisible ? `<div class="solution-code"><pre><code>${esc(p.solution)}</code></pre></div><div class="code-toolbar"><span>参考实现 · ${language(p)}</span><button class="button small" data-action="use-solution">填入编辑器</button></div><section class="content-section"><h3>为什么这样写</h3><div class="prose">${markdown(p.explanation)}</div></section><p class="muted content-section"><button class="button" data-action="independent-rewrite">清空辅助，独立重写 →</button> 看懂以后，建议隔天再独立实现一次。</p>` : '<div class="solution-cover"><span class="cover-icon">◇</span><h3>先给自己一次尝试的机会</h3><p>参考答案包含完整代码和逐步讲解。<br>如果还没有思路，可以先看看提示。</p><button class="button primary" data-action="reveal-solution">展开参考答案</button></div>'}`;
     if (detailTab === 'lesson') body.insertAdjacentHTML('beforeend', `<section class="guided-practice content-section"><h3>从理解走向独立实现</h3><ol><li>先手算一个示例：输入里什么变了，什么没变？</li><li>把实现分为读取 / 处理 / 输出，先写最直接的做法。</li><li>补一个边界：空值、最小规模、重复项或极端数据。</li></ol><div><button class="button small" data-action="understood">${(progress.checkpoints[p.id]||0)>=2?'✓ 已自检理解':'我能解释这个示例'}</button><button class="button small" data-learn-step="guided">需要分步引导</button><button class="button small" data-learn-step="independent">开始独立实现 →</button>${progress.assistance[p.id]?'<button class="button small" data-action="independent-rewrite">独立重写</button>':''}</div><p class="muted">自检只记录学习步骤；提交通过才计入题目完成。</p></section>`);
+    body.insertAdjacentHTML('beforeend', problemHistory(p));
     if (detailTab === 'notes') { body.innerHTML = `${heading}<div class="lesson-callout"><h3>把自己的理解留下来</h3><p>可以记下犯过的错误、一个新的写法，或下次复习想问自己的问题。</p></div><label for="problem-notes" class="muted">我的学习笔记</label><textarea id="problem-notes" class="field notes-field" maxlength="100000" placeholder="今天我学会了…">${esc(progress.notes[p.id] || '')}</textarea><p class="note-status" id="note-status">笔记自动保存在当前浏览器，并包含在进度备份里。</p>`; $('#problem-notes').oninput = e => { progress.notes[p.id] = e.target.value; $('#note-status').textContent = save() ? '笔记已保存' : '保存失败，请导出备份'; }; }
   }
   async function execute(mode) {
@@ -433,6 +583,10 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
     progress.drafts[p.id] = code; save();
     try {
       const result = await api('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      window.dispatchEvent(new CustomEvent('pystep:play-event',{detail:{kind:'run'}}));
+      if (mode === 'submit' && result.status === 'accepted') {
+        window.dispatchEvent(new CustomEvent('pystep:play-event',{detail:{kind:'solve'}}));
+      }
       if (revisionAtStart !== stateRevision) { toast('运行期间学习记录已替换，本次结果未写入新记录。'); return; }
       result.source_code = code;
       if (mode === 'submit') {
@@ -440,7 +594,17 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
         progress.attempts[p.id] = {count:(previous?.count || 0)+1,lastStatus:result.status,lastAt:Date.now()};
         if (result.status === 'accepted' && !isAccepted(p.id)) progress.accepted.push(p.id);
         recordSubmission(p,code,result,submittedAt,trainingId,assisted);
-        save();
+        if (save()) window.PyStepAdventure?.recordLegacy({id:p.id,status:result.status});
+      }
+      if (mode === 'submit' && result.status === 'accepted') {
+        const challenge = dailyProblem();
+        if (challenge && challenge.id === p.id && progress.dailyChallenge !== dayKey()) {
+          progress.dailyChallenge = dayKey();
+          save();
+          window.PyStepAdventure?.grantBonusXp?.({id:`challenge-${dayKey()}`, amount:50});
+          window.PyStepPlay?.celebrate?.('challenge', 42);
+          setTimeout(() => toast('今日挑战完成：+50 XP'), 800);
+        }
       }
       if (routeAtStart === routeVersion && current?.id === p.id) { latestResult = result; renderResult(); if (mode === 'submit' && result.status === 'accepted') { renderDetail(); toast('提交通过！又向前迈了一步。'); } }
       else toast(`${p.id}. ${p.title}：${result.status === 'accepted' ? mode === 'submit' ? '提交通过' : '运行成功' : '运行结束'}`);
@@ -534,7 +698,9 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
       const importedIds = [...imported.accepted,...imported.starred,...Object.keys(imported.drafts).map(Number),...Object.keys(imported.notes).map(Number),...Object.keys(imported.attempts).map(Number),...Object.keys(imported.assistance).map(Number),...Object.keys(imported.checkpoints).map(Number),...imported.submissions.map(s=>s.problemId),...[imported.training,...imported.trainingArchive].flatMap(s=>s?.problemIds||[])];
       if (importedIds.some(id => !known.has(id))) throw new Error('备份含当前题库不存在的题号，请使用对应版本平台。');
       if (!confirm(`将用备份覆盖当前学习记录：${imported.accepted.length} 题已完成，${imported.starred.length} 题已收藏。当前草稿和笔记也会被替换。建议先导出当前进度。继续导入？`)) return;
-      progress = imported; stateRevision++; save(); applyTheme(); await route(); toast('学习进度已导入。');
+      progress = imported; stateRevision++; save();
+      window.PyStepAdventure?.syncLegacy(progress.accepted,{resetCombo:true});
+      applyTheme(); await route(); toast('学习进度已导入。');
     } catch (error) { toast(`导入失败：${error.message}`); }
     finally { $('#import-file').value = ''; }
   }
@@ -542,14 +708,16 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
   function closeGuide() { $('#guide-dialog').close(); progress.guideSeen = true; save(); }
   async function route() {
     if (editorObserver) { editorObserver.disconnect(); editorObserver = null; }
-    const token = ++routeVersion, hash = location.hash.slice(1) || 'home', [path,query = ''] = hash.split('?'), params = new URLSearchParams(query);
-    let kind = path.split('/')[0]; if (!(kind in labels)) kind = 'home';
+    const token = ++routeVersion, hash = location.hash.slice(1) || 'ai', [path,query = ''] = hash.split('?'), params = new URLSearchParams(query);
+    let kind = path.split('/')[0]; if (!(kind in labels)) kind = 'ai';
     current = null; document.body.classList.remove('editor-focus'); setPage(kind); window.scrollTo(0,0);
     try {
-      if (kind === 'problem') { const id = Number(path.split('/')[1]); if (!Number.isInteger(id) || !problems.some(p => p.id === id)) throw new Error('没有找到这道练习，请返回题库选择。'); await renderProblem(id,token); }
+      if (kind === 'ai') window.AiWorkbench.render();
+      else if (kind === 'problem') { const id = Number(path.split('/')[1]); if (!Number.isInteger(id) || !problems.some(p => p.id === id)) throw new Error('没有找到这道练习，请返回题库选择。'); await renderProblem(id,token); }
       else if (['problems','favorites','review'].includes(kind)) renderCatalog(kind,params);
       else if (kind === 'lab') renderLab(); else if (kind === 'roadmap') renderRoadmap(); else if (kind === 'training') renderTraining(); else if (kind === 'history') renderHistory(params); else renderHome();
     } catch (error) { if (token === routeVersion) $('#main-content').innerHTML = `<div class="panel empty-state"><div class="empty-icon">↺</div><h3>暂时无法打开</h3><p>${esc(error.message)}</p><a class="button primary" href="#problems">返回题库</a></div>`; }
+    animatePage();
   }
   document.addEventListener('click',event => {
     const traceStep = event.target.closest('[data-trace-step]'); if (traceStep) { traceIndex = Number(traceStep.dataset.traceStep); renderResult(); return; }
@@ -580,7 +748,7 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
     if (action === 'next-hint' && current && !trainingLocked(current.id)) { hintCount++;progress.assistance[current.id]=true;save();renderDetail(); }
     if (action === 'reveal-solution' && current && !trainingLocked(current.id)) { solutionVisible = true;progress.assistance[current.id]=true;save();renderDetail(); }
     if (action === 'use-solution' && current && !trainingLocked(current.id) && confirm('将参考答案填入编辑器？当前草稿会被覆盖。')) { progress.assistance[current.id]=true;$('#code-editor').value = current.solution; $('#code-editor').dispatchEvent(new Event('input')); toast('已填入参考答案，标记为辅助练习。理解后请独立重写。'); }
-    if (action === 'reset-progress' && confirm('清空全部已完成记录、提交记录、代码草稿、收藏和笔记？此操作无法撤销，请先导出备份。')) { const theme = progress.theme; progress = emptyState(); stateRevision++; progress.theme = theme; progress.guideSeen = true; save(); route(); toast('学习记录已清空。'); }
+    if (action === 'reset-progress' && confirm('清空全部已完成记录、提交记录、代码草稿、收藏和笔记？此操作无法撤销，请先导出备份。')) { const theme = progress.theme; progress = emptyState(); stateRevision++; progress.theme = theme; progress.guideSeen = true; save(); window.PyStepAdventure?.syncLegacy([],{resetCombo:true}); route(); toast('学习记录已清空。'); }
   });
   document.addEventListener('keydown',event => {
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openPalette();return;}
@@ -593,18 +761,24 @@ solve(2, 3)  <span class="green"># 5</span></pre></div><div class="art-sticker">
   $('#export-progress').onclick = exportProgress; $('#import-progress').onclick = () => $('#import-file').click(); $('#import-file').onchange = e => importProgress(e.target.files[0]);
   $('#open-guide').onclick = openGuide; $('#close-guide').onclick = closeGuide; $('#guide-start').onclick = () => { closeGuide(); if (!location.hash || location.hash === '#home') location.hash = `problem/${problems[0]?.id || 1}`; };
   $('#guide-dialog').addEventListener('cancel',() => { progress.guideSeen = true; save(); });
+  $('#adventure-hud').onclick = renderAdventureDialog;
+  $('#close-adventure').onclick = () => $('#adventure-dialog').close();
   $('#command-search').addEventListener('input',renderPalette);
   applyTheme();
+  renderAdventure();
   (async () => {
     try {
       const [catalog, environment] = await Promise.all([api('/api/problems'),api('/api/meta').catch(() => null)]);
       problems = catalog.problems.map(p=>({...p,tags:[...new Set([...(p.tags||[]),...(p.skills||[])])]})); chapters = catalog.chapters; meta = environment || {};
+      const knownIds = new Set(problems.map(p => p.id));
+      window.PyStepAdventure?.syncLegacy(progress.accepted.filter(id => knownIds.has(id)));
+      window.AiWorkbench.setCapabilities(meta);
       $('#nav-total').textContent = problems.length;
       $('#runtime-state').innerHTML = environment ? `<i></i>Python ${esc(meta.python)} · 本地已连接` : '<i></i>题库已连接 · 环境信息不可用';
       $('#runtime-state').classList.toggle('offline',!environment);
       $('#runtime-state').title = `SQL: SQLite ${meta.sqlite || '—'}；JavaScript: ${meta.dependencies?.node?.available ? 'Node.js ' + meta.dependencies.node.version : '需要安装 Node.js'}`;
       window.addEventListener('hashchange',route); tickTraining(); setInterval(tickTraining,1000); await route();
-      if (!progress.guideSeen) openGuide();
+      if (!progress.guideSeen && location.hash.startsWith('#home')) openGuide();
       if (storageWarning) toast('进度读取失败或存储不可用，可导入已有备份恢复。');
     } catch (error) { $('#runtime-state').innerHTML = '<i></i>本地服务未连接'; $('#runtime-state').classList.add('offline'); $('#main-content').innerHTML = `<div class="panel empty-state"><div class="empty-icon">↺</div><h3>还没有连接到学习平台</h3><p>${esc(error.message)}</p><p>请保持启动平台的窗口运行，通过本地地址访问页面。</p><button class="button primary" id="retry-load">重新连接</button></div>`; $('#retry-load').onclick = () => location.reload(); }
   })();

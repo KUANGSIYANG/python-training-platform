@@ -3,36 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f7f3">
+  <meta name="theme-color" content="#0c1420">
+  <link rel="icon" href="/static/pystep.ico" sizes="any">
+  <link rel="icon" href="/static/pystep.svg" type="image/svg+xml">
   <title>PyStep · 从第一行代码开始</title>
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/workbench.css">
   <link rel="stylesheet" href="/static/learning.css">
+  <link rel="stylesheet" href="/static/ai_workbench.css">
+  <link rel="stylesheet" href="/static/adventure_theme.css">
+  <link rel="stylesheet" href="/static/ask_box.css">
+  <link rel="stylesheet" href="/static/play.css">
+  <link rel="stylesheet" href="/static/catalog.css">
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <link rel="stylesheet" href="/static/motion.css">
+  <script src="/static/adventure.js" defer></script>
+  <script src="/static/syntax.js" defer></script>
+  <script src="/static/play.js" defer></script>
+  <script src="/static/easter.js" defer></script>
+  <script src="/static/ai_workbench.js" defer></script>
   <script src="/static/app.js" defer></script>
+  <script src="/static/ask_box.js" defer></script>
+  <script src="/static/motion.js" defer></script>
 </head>
 <body>
   <a href="#main-content" class="skip-link">跳到主要内容</a>
   <div class="app-shell">
     <aside class="sidebar" aria-label="主要导航">
-      <a class="brand" href="#home" aria-label="PyStep 首页"><span class="brand-icon">p<span>↗</span></span><span>PyStep<i>一步一步，写出答案。</i></span></a>
+      <a class="brand" href="#ai" aria-label="PyStep 首页"><span class="brand-icon">p<span>↗</span></span><span>PyStep<i>一步一步，写出答案。</i></span></a>
       <div class="sidebar-label">你的学习空间</div>
       <nav class="main-nav">
+        <a href="#ai" data-nav="ai"><span class="nav-icon">⌘</span>AI 题目工作台</a>
         <a href="#home" data-nav="home"><span class="nav-icon">▦</span>学习总览</a>
+        <a href="#problems" data-nav="problems"><span class="nav-icon">▤</span>练习题库 <span class="nav-count" id="nav-total">—</span></a>
         <a href="#roadmap" data-nav="roadmap"><span class="nav-icon">⌁</span>学习路线</a>
-        <a href="#problems" data-nav="problems"><span class="nav-icon">⌘</span>练习题库<span class="nav-count" id="nav-total">—</span></a>
-        <a href="#favorites" data-nav="favorites"><span class="nav-icon">☆</span>我的收藏</a>
-        <a href="#review" data-nav="review"><span class="nav-icon">↺</span>错题复习</a>
-        <a href="#training" data-nav="training"><span class="nav-icon">◷</span>限时训练</a>
-        <a href="#history" data-nav="history"><span class="nav-icon">≡</span>提交记录</a>
-      </nav>
-      <div class="sidebar-label route-label">学习路线</div>
-      <nav class="phase-nav" aria-label="学习阶段">
-        <a href="#problems?phase=0"><b class="phase-dot mint"></b>Python 基础<span>01</span></a>
-        <a href="#problems?phase=1"><b class="phase-dot purple"></b>常用库与人工智能<span>02</span></a>
-        <a href="#problems?phase=2"><b class="phase-dot peach"></b>复试机考与算法<span>03</span></a>
-        <a href="#problems?phase=3"><b class="phase-dot blue"></b>全栈与工程实践<span>04</span></a>
-        <a href="#problems?phase=4"><b class="phase-dot peach"></b>秋招算法与面试<span>05</span></a>
-        <a href="#problems?phase=5"><b class="phase-dot purple"></b>ACM 竞赛进阶<span>06</span></a>
+        <details class="legacy-nav" id="legacy-nav">
+          <summary>更多</summary>
+          <div class="legacy-nav-links">
+            <a href="#favorites" data-nav="favorites"><span class="nav-icon">☆</span>我的收藏</a>
+            <a href="#review" data-nav="review"><span class="nav-icon">↺</span>错题复习</a>
+            <a href="#training" data-nav="training"><span class="nav-icon">◷</span>限时训练</a>
+            <a href="#history" data-nav="history"><span class="nav-icon">≡</span>提交记录</a>
+            <div class="sidebar-label route-label">学习阶段</div>
+            <div class="phase-nav" aria-label="原有题库学习阶段">
+              <a href="#problems?phase=0"><b class="phase-dot mint"></b>Python 基础<span>01</span></a>
+              <a href="#problems?phase=1"><b class="phase-dot purple"></b>常用库与人工智能<span>02</span></a>
+              <a href="#problems?phase=2"><b class="phase-dot peach"></b>复试机考与算法<span>03</span></a>
+              <a href="#problems?phase=3"><b class="phase-dot blue"></b>全栈与工程实践<span>04</span></a>
+              <a href="#problems?phase=4"><b class="phase-dot peach"></b>秋招算法与面试<span>05</span></a>
+              <a href="#problems?phase=5"><b class="phase-dot purple"></b>ACM 竞赛进阶<span>06</span></a>
+            </div>
+          </div>
+        </details>
       </nav>
       <div class="sidebar-bottom">
         <div class="local-card"><span class="online-dot"></span><b>在你的电脑上学习</b><p>代码在本机运行，进度保存在<br>当前浏览器。记得定期备份。</p><div><button id="export-progress">导出进度 ↗</button><button id="import-progress">导入</button></div></div>
@@ -40,10 +62,24 @@
       </div>
     </aside>
     <div class="main-shell">
-      <header class="topbar"><div class="breadcrumb"><span>学习空间</span><span>/</span><b id="page-label">学习总览</b></div><div class="topbar-right"><button class="command-trigger" data-action="palette" aria-label="搜索题目与命令，Ctrl K">⌕ <span>搜索与跳转</span><kbd>Ctrl K</kbd></button><a id="session-indicator" href="#training" hidden></a><span class="runtime-badge" id="runtime-state"><i></i>正在连接本地环境</span><button id="theme-toggle" class="icon-button" aria-label="切换深色模式" title="切换深色模式">◐</button></div></header>
+      <header class="topbar"><div class="breadcrumb"><span>学习空间</span><span>/</span><b id="page-label">学习总览</b></div><div class="topbar-right"><button class="play-trigger" id="play-trigger" type="button" data-play-action="open" aria-label="今日任务与奖励" title="今日任务、小游戏与成就"><span class="play-icon" aria-hidden="true">✦</span><span class="play-label">奖励</span><span class="play-badge" id="play-badge">0/3</span></button><button class="adventure-hud" id="adventure-hud" hidden title="冒险等级"><span class="hud-level">Lv.0</span><span class="hud-body"><b class="hud-title">小兵</b><span class="hud-bar"><i></i></span></span><span class="hud-combo" hidden>🔥<b>0</b></span></button><button class="command-trigger" data-action="palette" aria-label="搜索题目与命令，Ctrl K">⌕ <span>搜索与跳转</span><kbd>Ctrl K</kbd></button><a id="session-indicator" href="#training" hidden></a><span class="runtime-badge" id="runtime-state"><i></i>正在连接本地环境</span><button id="theme-toggle" class="icon-button" aria-label="切换深色模式" title="切换深色模式">◐</button></div></header>
       <main id="main-content" tabindex="-1"><div class="loading-screen"><span class="spinner"></span><p>正在准备你的学习空间…</p></div></main>
       <footer class="app-footer"><span>不必一次学会。今天，多写一行就好。</span><span>PyStep · Learn by doing</span></footer>
     </div>
+  </div>
+  <div class="ask-dock" id="ask-dock">
+    <section class="ask-panel" id="ask-panel" hidden aria-label="快捷提问">
+      <header class="ask-header"><span class="ask-dot" aria-hidden="true"></span><strong>快捷提问</strong><span class="ask-model">DeepSeek</span><button type="button" class="ask-close" id="ask-close" aria-label="收起提问箱">×</button></header>
+      <div class="ask-answer" id="ask-answer" hidden></div>
+      <p class="ask-status" id="ask-status" role="status" aria-live="polite"></p>
+      <label class="ask-context"><input type="checkbox" id="ask-include-context" checked> 附带当前题目与代码</label>
+      <form class="ask-form" id="ask-form">
+        <textarea id="ask-input" rows="2" maxlength="2000" placeholder="直接问一个问题，例如：这里为什么要用 f-string？" aria-label="问题"></textarea>
+        <button class="button primary" id="ask-send" type="submit">发送</button>
+      </form>
+      <p class="ask-hint">Enter 发送 · Shift + Enter 换行</p>
+    </section>
+    <button class="ask-toggle" id="ask-toggle" type="button" aria-expanded="false" aria-controls="ask-panel" aria-label="快捷提问" title="快捷提问"><span class="ask-toggle-icon" aria-hidden="true">?</span><span class="ask-toggle-label">提问</span></button>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <dialog id="guide-dialog" class="guide-dialog">
@@ -55,6 +91,13 @@
     <div class="code-demo"><code>def solve(a, b):<br>&nbsp;&nbsp;&nbsp;&nbsp;return a + b <span># 把结果交给测试程序</span></code></div>
     <p class="guide-note">从语法到库、算法和工程基础，这是一条循序渐进的入门路线。熟练使用还需要继续做项目与查阅文档。平台运行你输入的代码，请仅运行自己编写或理解的代码。</p>
     <button class="button primary" id="guide-start">明白了，开始练习 <span>→</span></button>
+  </dialog>
+  <dialog id="adventure-dialog" class="guide-dialog adventure-dialog" aria-labelledby="adventure-heading">
+    <button class="dialog-close icon-button" id="close-adventure" aria-label="关闭冒险等级">×</button>
+    <div class="eyebrow">ADVENTURE LOG</div>
+    <h2 id="adventure-heading">Lv.0 · 小兵</h2>
+    <p class="muted">第一次做对题目、或 AI 审阅通过时获得经验值；连续答对会得到额外经验，答错会中断连胜。经验值只记录在本机浏览器。</p>
+    <div id="adventure-body"></div>
   </dialog>
   <dialog id="command-dialog" class="command-dialog" aria-labelledby="command-title"><div class="command-heading"><label id="command-title" for="command-search">搜索题目、章节与页面</label><button class="icon-button" data-action="close-palette" aria-label="关闭搜索">×</button></div><input id="command-search" class="field" type="search" placeholder="输入题号、知识点，或「限时训练」" autocomplete="off"><div id="command-results" class="command-results"></div><p class="muted command-help">↑ ↓ 选择 · Enter 打开 · Esc 关闭</p></dialog>
   <input id="import-file" type="file" accept="application/json,.json" hidden>
