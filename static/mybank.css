@@ -1,0 +1,62 @@
+/* My question bank: note-like folders for locally saved AI problems. */
+.bank-heading-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.bank-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.bank-stats .stat-card { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; }
+.bank-stats .stat-label { font-size: 9px; color: #9fb0b3; letter-spacing: .5px; }
+.bank-stats .stat-number { color: #f4e5c2; font-size: 23px; line-height: 1.15; margin: 3px 0; }
+.bank-stats small { color: #8fa1a8; font-size: 8px; }
+.bank-layout { display: grid; grid-template-columns: 238px minmax(0, 1fr); gap: 16px; align-items: start; }
+.bank-sidebar { padding: 14px; position: sticky; top: 20px; }
+.bank-sidebar-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 9px; color: #e9d7ae; font-size: 11px; }
+.bank-sidebar-head small { color: #8fa1a8; font-size: 9px; }
+.bank-folder-list { display: flex; flex-direction: column; gap: 2px; }
+.bank-folder { display: flex; align-items: center; gap: 7px; min-height: 33px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; color: #b9c7c5; font-size: 10px; cursor: pointer; transition: background .18s, border-color .18s, color .18s; }
+.bank-folder:hover { background: #223543; }
+.bank-folder.active { color: #f4e5c2; background: #2b3d35; border-color: #6f6248; }
+.bank-folder-icon { flex: none; color: #d9bf8e; font-size: 11px; }
+.bank-folder > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank-folder > small { color: #8fa1a8; font-size: 9px; }
+.bank-folder-actions { display: flex; gap: 1px; margin-left: 2px; }
+.bank-folder-actions button { border: 0; padding: 1px 3px; border-radius: 3px; background: transparent; color: #87999d; font-size: 11px; line-height: 1.2; cursor: pointer; }
+.bank-folder-actions button:hover { color: #f4d98c; background: #3a3324; }
+.bank-new-folder { display: flex; gap: 5px; margin-top: 12px; padding-top: 11px; border-top: 1px solid #34464d; }
+.bank-new-folder .field { min-width: 0; height: 30px; padding: 4px 7px; font-size: 10px; }
+.bank-new-folder .button { flex: none; padding: 4px 8px; font-size: 9px; }
+.bank-main { min-width: 0; }
+.bank-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.bank-toolbar .search-wrap { flex: 1; min-width: 190px; }
+.bank-check { display: flex; align-items: center; gap: 5px; color: #9fb0b3; font-size: 9px; white-space: nowrap; }
+.bank-check input { accent-color: #c6974d; }
+.bank-status { margin: 0 0 10px; padding: 8px 11px; border: 1px solid #6a5a3e; border-radius: 8px; color: #e9cf93; background: #2a2b24; font-size: 10px; line-height: 1.6; }
+.bank-item-count { margin: 2px 0 9px; color: #8fa1a8; font-size: 9px; }
+.bank-item { position: relative; padding: 14px 16px; margin-bottom: 10px; border: 1px solid #3d4e54; border-radius: 12px; background: #1a2936; box-shadow: 0 8px 20px #03080e33; animation: bank-item-in .35s ease both; }
+@keyframes bank-item-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.bank-item:hover { border-color: #7d6b4b; }
+.bank-item-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bank-item-head h3 { flex: 1; min-width: 0; margin: 0; color: #f1e2bd; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank-item-head .tag { flex: none; font-size: 8px; }
+.bank-difficulty { flex: none; padding: 1px 6px; border: 1px solid #7d6b4b; border-radius: 7px; color: #e9cf93; font-size: 8px; }
+.bank-item-copy { margin: 7px 0 6px; color: #aebdbc; font-size: 10px; line-height: 1.75; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.bank-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
+.bank-tag { padding: 1px 6px; border: 1px solid #445a5b; border-radius: 6px; color: #a8cfc1; background: #1e3536; font-size: 8px; }
+.bank-item-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed #34464d; }
+.bank-move { display: flex; align-items: center; gap: 4px; color: #8fa1a8; font-size: 8px; }
+.bank-move select { max-width: 135px; height: 24px; padding: 1px 4px; border: 1px solid #44575c; border-radius: 5px; color: #c9d7d2; background: #20323d; font-size: 9px; }
+.bank-item-foot .button { margin-left: auto; padding: 4px 8px; font-size: 9px; }
+.bank-item-foot > small { color: #7f9399; font-size: 8px; }
+.bank-loading { padding: 30px; color: #aebdbc; }
+
+@media (max-width: 900px) {
+  .bank-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bank-layout { grid-template-columns: 1fr; }
+  .bank-sidebar { position: static; }
+  .bank-folder-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .bank-heading-actions { width: 100%; }
+  .bank-heading-actions .button { flex: 1; }
+  .bank-stats { gap: 8px; }
+  .bank-folder-list { grid-template-columns: 1fr; }
+  .bank-item { padding: 12px; }
+  .bank-item-foot .button { margin-left: 0; }
+}

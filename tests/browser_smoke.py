@@ -6,8 +6,10 @@ and ephemeral localhost port, without touching the learner's saved progress.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 
@@ -21,6 +23,9 @@ ARTIFACTS = Path(__file__).resolve().parents[1] / 'test-results'
 
 def main():
     ARTIFACTS.mkdir(exist_ok=True)
+    ai_data = tempfile.TemporaryDirectory()
+    previous_ai_data = os.environ.get('PYSTEP_AI_DATA_DIR')
+    os.environ['PYSTEP_AI_DATA_DIR'] = ai_data.name
     server = LearningServer(('127.0.0.1', 0))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -279,6 +284,32 @@ def main():
             assert page.evaluate("document.documentElement.classList.contains('motion-ready')")
             assert page.locator('.ambient-layer').count() == 1
             assert page.locator('.scroll-progress').count() == 1
+
+            page.locator('#api-key-chip').click()
+            expect(page.locator('#ai-key-dialog')).to_be_visible()
+            page.fill('#ai-key-input', 'sk-test-ui-only')
+            page.route('**/api/ai/key', lambda route: route.fulfill(
+                status=200, content_type='application/json', body=json.dumps({'configured': True})))
+            page.locator('#ai-key-save').click()
+            expect(page.locator('#ai-key-message')).to_contain_text('已保存到本机')
+            page.unroute('**/api/ai/key')
+            page.locator('#ai-key-close').click()
+            expect(page.locator('#ai-key-dialog')).to_be_hidden()
+
+            page.locator('#ask-toggle').click()
+            expect(page.locator('#ask-panel')).to_be_visible()
+            before_width = page.locator('#ask-panel').bounding_box()['width']
+            resizer = page.locator('#ask-resizer').bounding_box()
+            page.mouse.move(resizer['x'] + 6, resizer['y'] + 6)
+            page.mouse.down()
+            page.mouse.move(resizer['x'] + 76, resizer['y'] - 34, steps=6)
+            page.mouse.up()
+            page.wait_for_timeout(200)
+            assert page.locator('#ask-panel').bounding_box()['width'] > before_width + 30
+            ask_size = page.evaluate("JSON.parse(localStorage.getItem('pystep.askbox.v1'))")
+            assert ask_size['width'] > before_width + 30
+            page.locator('#ask-close').click()
+
             page.locator('.dash-daily .button').click()
             page.wait_for_selector('#code-editor')
             expect(page.locator('.daily-tag')).to_be_visible()
@@ -321,13 +352,42 @@ def main():
             navigate('problems', '#problem-list')
             expect(page.locator('.catalog-continue')).to_be_visible()
             expect(page.locator('.catalog-daily')).to_be_visible()
-            expect(page.locator('#result-count')).to_contain_text('已显示 40 道')
+            expect(page.locator('#result-count')).to_contain_text('共 420 道练习')
             expect(page.locator('.chapter-progress')).to_have_count(len({p['chapter'] for p in server.problems}) + 1)
+            expect(page.locator('.problem-row')).to_have_count(len(server.problems))
             page.locator('#filter-sort').select_option('difficulty')
-            rows_before = page.locator('.problem-row').count()
-            page.locator('#load-more').click()
-            assert page.locator('.problem-row').count() > rows_before
-            page.locator('#clear-filters').click()
+
+            navigate('mybank', '.bank-layout')
+            expect(page.locator('.page-heading h1')).to_have_text('我的题库')
+            expect(page.locator('#bank-open-folder')).to_be_visible()
+            page.fill('#bank-folder-name', '回归测试文件夹')
+            page.locator('#bank-folder-form button').click()
+            expect(page.locator('.bank-folder', has_text='回归测试文件夹')).to_be_visible()
+            if page.locator('.bank-item').count():
+                page.locator('[data-bank-open]').first.click()
+                expect(page.locator('.ai-record-label')).to_be_visible()
+            navigate('scratch', '#scratch-code')
+            page.locator('#scratch-code').fill('print("scratch bench works")\n')
+            page.locator('#scratch-run').click()
+            expect(page.locator('#scratch-result')).to_contain_text('scratch bench works')
+
+            navigate('notebook', '#notebook-topic')
+            page.fill('#notebook-topic', '列表基础')
+            page.fill('#notebook-points', '列表创建\n索引与切片')
+            notebook_body = {
+                'filename': '知识点-列表基础.ipynb', 'title': '列表基础',
+                'summary': '学会创建和切分列表。', 'cell_count': 2,
+                'notebook': {'cells': [
+                    {'cell_type': 'markdown', 'metadata': {}, 'source': ['# 列表基础\n']},
+                    {'cell_type': 'code', 'metadata': {}, 'execution_count': None,
+                     'outputs': [], 'source': ['nums = [1, 2, 3]\n']}],
+                    'metadata': {}, 'nbformat': 4, 'nbformat_minor': 5}}
+            page.route('**/api/ai/notebook', lambda route: route.fulfill(
+                status=200, content_type='application/json', body=json.dumps(notebook_body)))
+            page.locator('#notebook-generate').click()
+            expect(page.locator('#notebook-preview')).to_contain_text('列表基础')
+            expect(page.locator('#notebook-download')).to_be_visible()
+            page.unroute('**/api/ai/notebook')
 
             navigate('problem/1', '#code-editor')
             expect(page.locator('#code-editor')).to_have_value(server.problem_map[1]['solution'])
@@ -354,6 +414,9 @@ def main():
             page.keyboard.press('Escape')
             page.locator('#editor-split').fill('50')
             assert state()['settings']['split'] == 50
+            page.locator('#problem-split').focus()
+            page.keyboard.press('ArrowRight')
+            assert state()['settings']['split'] == 52
             page.screenshot(path=str(ARTIFACTS / 'workbench.png'), full_page=True)
 
             page.locator('#code-editor').fill('# changed draft')
@@ -467,7 +530,9 @@ def main():
             page.set_viewport_size({'width': 390, 'height': 844})
             for route, selector in [('ai', '#ai-code-editor'), ('home', '.home-credit'), ('roadmap', '.stage-card'),
                                     ('problems', '#problem-list'), ('training', '#training-preset'),
-                                    ('history', '.history-list'), ('problem/361', '#code-editor')]:
+                                    ('history', '.history-list'), ('mybank', '.bank-layout'),
+                                    ('scratch', '#scratch-code'), ('notebook', '#notebook-topic'),
+                                    ('problem/361', '#code-editor')]:
                 navigate(route, selector)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), f'Horizontal overflow: {route}'
                 if route == 'ai':
@@ -486,6 +551,11 @@ def main():
         server.shutdown()
         server.server_close()
         thread.join(2)
+        ai_data.cleanup()
+        if previous_ai_data is None:
+            os.environ.pop('PYSTEP_AI_DATA_DIR', None)
+        else:
+            os.environ['PYSTEP_AI_DATA_DIR'] = previous_ai_data
 
 
 if __name__ == '__main__':

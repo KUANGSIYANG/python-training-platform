@@ -1,0 +1,36 @@
+/* Draggable vertical split between a learning panel and a code panel. */
+.workbench .practice-grid, .ai-grid, .scratch-layout { position: relative; }
+.split-handle {
+  position: absolute; top: 0; bottom: 0; width: 11px; transform: translateX(-50%);
+  z-index: 9; cursor: col-resize; touch-action: none; outline: none;
+}
+.split-handle::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 42px;
+  transform: translate(-50%, -50%); border-radius: 2px; background: #4a5a61;
+  transition: background .18s, box-shadow .18s, height .18s;
+}
+.split-handle::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px;
+  transform: translate(-50%, -50%); border-radius: 50%; background: #6f858d;
+  box-shadow: 0 8px 0 #6f858d, 0 -8px 0 #6f858d;
+  transition: background .18s, box-shadow .18s;
+}
+.split-handle:hover::before, .split-handle:focus-visible::before {
+  background: #e3bc72; box-shadow: 0 0 12px #e3bc7299;
+}
+.split-handle:hover::after, .split-handle:focus-visible::after {
+  background: #f4d994; box-shadow: 0 8px 0 #f4d994, 0 -8px 0 #f4d994;
+}
+.split-handle:focus-visible { outline: 1px solid #e3bc72; outline-offset: -1px; }
+body.split-dragging { user-select: none; cursor: col-resize; }
+body.split-dragging .split-handle::before { background: #f4d994; box-shadow: 0 0 14px #f4d994aa; height: 56px; }
+body.split-dragging .split-handle::after { background: #f4d994; box-shadow: 0 8px 0 #f4d994, 0 -8px 0 #f4d994; }
+.problem-split { left: var(--problem-share, 43%); }
+.ai-split { left: var(--ai-share, 38%); }
+.scratch-split { left: calc(var(--scratch-share, 62%) + 8px); }
+.workbench.editor-focus .problem-split { display: none; }
+
+@media (max-width: 960px) { .problem-split { display: none; } }
+@media (max-width: 900px) {
+  .ai-split, .scratch-split { display: none; }
+}

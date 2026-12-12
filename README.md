@@ -34,7 +34,23 @@
 
 做对题目或 AI 审阅通过会获得经验值、连胜和等级称号：Lv.0–10 为「小兵」，之后依次是「斥候」「骑士」「守卫」「指挥官」「传奇勇士」。顶栏的等级徽章显示当前等级、经验进度和连胜，点击可以查看详细统计。经验值只保存在本机浏览器。
 
-页面左下角有一个固定的「提问」浮层，展开后可以直接向 DeepSeek 提问，面板固定在视口上，不随页面内容滚动。默认会附带当前页面可见的题目与代码作为上下文，可以取消勾选；提问不会写入已保存的题目记录。
+页面左下角有一个固定的「提问」浮层，展开后可以直接向 DeepSeek 提问，面板固定在视口上，不随页面内容滚动。左上角的小三角可以拖动调整面板大小，双击恢复默认；尺寸保存在当前浏览器。默认会附带当前页面可见的题目与代码作为上下文，可以取消勾选；提问不会写入已保存的题目记录。
+
+## 我的题库与数据目录
+
+AI 工作台保存的题目前有独立入口「我的题库」。它像笔记文件夹一样管理本地题目：可以新建、重命名和删除文件夹，把题目移动到不同文件夹；「AI 自动整理」会让 DeepSeek 按知识主题归类，并补上标签、难度和中文摘要。顶部「打开源码文件夹」会在资源管理器中打开 `data/solved/`，方便直接查看或备份 JSON。保存的题目、草稿不再有 40 / 50 条上限，题库页也一次展示全部筛选结果。
+
+运行时数据不再写到 C 盘的用户配置目录，而是保存在项目内的 `data/`：`data/solved/` 是 AI 保存的题目，`data/deepseek_key.bin` 是加密密钥，`data/mybank.json` 是文件夹与标签。首次启动会把旧的 `%LOCALAPPDATA%\PyStep` 内容复制到 `data/`，旧副本保留，不会删除。`data/` 已加入 `.gitignore`，不会上传到仓库。
+
+## 草稿本测试台
+
+「草稿本」是一个独立的本地代码记事本：支持 Python、JavaScript、TypeScript、Go、C、SQLite，可填写标准输入或函数参数，可选填预期结果进行比较；代码和设置自动保存在当前浏览器，`Ctrl / ⌘ + Enter` 运行。它不关联任何题目，适合临时验证语法、算法片段和 API 小程序。
+
+## 知识点 → IPYNB
+
+「知识点笔记」把知识点整理成可直接打开的 Jupyter Notebook：填写主题和每行一个知识点，或从「我的题库」选择一个文件夹引用题目摘要；DeepSeek 会生成包含学习目标、知识地图、可运行示例、常见错误、递进练习和小结的 `.ipynb`，浏览器直接下载，不写入本地题库。
+
+提示词在 [`static/notebook-prompt.md`](static/notebook-prompt.md)，页面里也可以展开查看和复制。接口为 `POST /api/ai/notebook`。
 
 ## 每日任务、小游戏与奖励
 
@@ -46,9 +62,9 @@
 
 页面里还藏了三个小彩蛋，成就页会记录你发现了几个；它们和每日任务互不影响，纯粹是给好奇心的一点奖励。
 
-AI 判断是学习辅助，**不是原网站的隐藏测试或正式判题**。题意不完整时可能得到“不确定”；可以用本地运行器和自己填写的预期结果进一步验证。题干与代码只有在点击 AI 操作或提交时才会发送到 DeepSeek。API 密钥存放在当前 Windows 用户的加密本地存储中，不写入仓库或浏览器存储。
+AI 判断是学习辅助，**不是原网站的隐藏测试或正式判题**。题意不完整时可能得到“不确定”；可以用本地运行器和自己填写的预期结果进一步验证。题干与代码只有在点击 AI 操作或提交时才会发送到 DeepSeek。API 密钥使用 Windows DPAPI 加密保存在项目 `data/`，不写入仓库或浏览器存储。首页右侧的「DeepSeek API」按钮可以粘贴自己的密钥；当前默认密钥已配置时可以直接继续使用，粘贴新密钥会覆盖本机加密文件。
 
-首次配置密钥时，在项目目录运行 `python -m deepseek_service set-key`，按提示粘贴密钥并按回车。密钥使用 Windows DPAPI 加密保存到 `%LOCALAPPDATA%\PyStep\deepseek_key.bin`；已通过的题目分别保存在 `%LOCALAPPDATA%\PyStep\solved\`，与代码仓库分离。可运行 `python -m deepseek_service key-status` 检查是否配置完成，它不会打印密钥。
+首次配置密钥时，在项目目录运行 `python -m deepseek_service set-key`，按提示粘贴密钥并按回车。密钥使用 Windows DPAPI 加密保存到项目内 `data/deepseek_key.bin`；已通过的题目保存在 `data/solved/`，与代码仓库分离，也不会写到 C 盘用户目录。可运行 `python -m deepseek_service key-status` 检查是否配置完成，它不会打印密钥。
 
 翻译、提示和审题默认使用 `deepseek-flash`，并直连 `api.deepseek.com`，通常每次 1–3 秒。Windows 的系统代理（例如本机 7890 端口）可能给每个请求额外增加数秒，工作台默认绕过系统代理；如果所在网络必须走代理，启动前设置 `PYSTEP_AI_USE_PROXY=1`。需要更深入的审题时，可以设置 `DEEPSEEK_REVIEW_MODEL=deepseek-v4-pro`，再用 `DEEPSEEK_REVIEW_THINKING=1` 开启思考模式（更慢）。
 
@@ -95,9 +111,9 @@ python -m pip install -r requirements.txt
 
 在编辑器中按 `Tab` 缩进，按 `Shift + Tab` 反缩进，按 `Ctrl + Enter`（macOS 为 `⌘ + Enter`）运行公开示例，按 `Ctrl + Shift + Enter` 提交全部测试。`Alt + ← / →` 可以在题目间移动。界面采用 VS Code 的布局和信息层级，但仍是为初学者设计的本地练习平台，不是 VS Code 的替代品。
 
-`Ctrl / ⌘ + K` 打开题目与页面搜索。编辑器提供字号、题目栏宽度和专注模式设置，按 `Esc` 退出专注模式。
+`Ctrl / ⌘ + K` 打开题目与页面搜索。编辑器提供字号、题目栏宽度和专注模式设置，按 `Esc` 退出专注模式。原有题库工作台、AI 工作台和草稿本都支持拖动中间的竖向分隔条调整左右宽度，也支持聚焦分隔条后用方向键微调；宽度会保存在浏览器中。
 
-原有题库页面现在提供「继续学习」卡片、章节进度条、排序（未完成优先 / 难度 / 最近练习）和分页加载，避免一次渲染全部 420 题；题目工作台顶部新增「问 AI」入口，会把当前题目和编辑器代码作为上下文打开左下角提问箱。
+原有题库页面现在提供「继续学习」卡片、章节进度条、排序（未完成优先 / 难度 / 最近练习）和全部结果展示；题目工作台顶部新增「问 AI」入口，会把当前题目和编辑器代码作为上下文打开左下角提问箱。
 
 ## 看懂程序如何执行
 
@@ -206,7 +222,12 @@ with urlopen(request, timeout=5) as response:
 | `POST /api/ai/translate`、`/api/ai/hint`、`/api/ai/evaluate` | 翻译英文题干、给提示和评估代码；评估为正确时保存题干、翻译、初始代码和答案 |
 | `POST /api/ai/ask` | 快捷提问；传 `question` 和可选的 `context`（`title`、`route`、`language`、`file`、`prompt`、`code`），返回中文回答，不写入题目记录 |
 | `POST /api/ai/solve` | 生成完整答案；传 `english_prompt`、`initial_code`、`current_code`、`language`、`execution_mode`、`solution_file`，返回 `code` 和 `explanation`，不写入题目记录 |
-| `GET /api/ai/solved`、`/api/ai/solved/<id>` | 查看本地保存的 AI 评估通过记录 |
+| `GET /api/ai/solved`、`/api/ai/solved/<id>` | 查看本地保存的 AI 评估通过记录，不设数量上限 |
+| `POST /api/ai/key` | 用学习者自己的 DeepSeek 密钥覆盖本机 DPAPI 加密文件；只返回是否配置，不返回密钥 |
+| `GET /api/mybank` | 返回我的题库文件夹、题目元数据、未整理与已整理数量 |
+| `POST /api/mybank` | 文件夹操作：`create_folder`、`rename_folder`、`delete_folder`、`move`、`open_folder`；删除文件夹只会把题目移到「未整理」 |
+| `POST /api/ai/organize` | 让 DeepSeek 分批把已保存题目归类到主题文件夹，补标签、难度和摘要 |
+| `POST /api/ai/notebook` | 把主题、知识点和可选题库摘要生成 nbformat 4 的 `.ipynb` JSON；返回 `filename` 与 `notebook` |
 | `GET /api/meta` | Python、Node 与常用库的可用状态 |
 | `GET /api/demo/items?q=Python&limit=2` | 按名称筛选商品，total 为截断前数量 |
 | `GET /api/demo/items/1` | 查看一个商品，不存在时返回 404 |

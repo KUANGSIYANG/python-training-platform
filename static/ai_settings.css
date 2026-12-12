@@ -1,0 +1,30 @@
+/* Home DeepSeek API key entry and dialog. */
+.welcome-side { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; justify-content: flex-end; }
+.api-key-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 9px;
+  border: 1px solid #5b604f; border-radius: 15px; color: #b9c7c5; background: #1d2b35;
+  font-size: 9px; cursor: pointer; transition: border-color .18s, background .18s, color .18s;
+}
+.api-key-chip:hover { border-color: #b58a4d; color: #f1e2bd; background: #253641; }
+.api-key-chip b { color: #d9bf8e; font-weight: 500; }
+.api-key-chip.configured b { color: #9ed9b0; }
+.api-key-dot { width: 6px; height: 6px; border-radius: 50%; background: #8fa1a8; }
+.api-key-chip.configured .api-key-dot { background: #7fc6aa; box-shadow: 0 0 7px #7fc6aa88; }
+.ai-key-dialog { width: min(460px, calc(100vw - 30px)); }
+.ai-key-dialog label { display: block; margin: 14px 0 6px; color: #c5d1cc; font-size: 11px; }
+.ai-key-state { display: flex; align-items: center; gap: 7px; padding: 9px 11px; margin: 6px 0 3px; border: 1px solid #41525a; border-radius: 8px; color: #aebdbc; background: #16232f; font-size: 10px; }
+.ai-key-state .ai-key-dot { background: #8fa1a8; }
+.ai-key-state.configured { border-color: #4e7d61; color: #a8d8b4; }
+.ai-key-state.configured .ai-key-dot { background: #7fc6aa; box-shadow: 0 0 7px #7fc6aa88; }
+.ai-key-input-row { display: flex; gap: 6px; }
+.ai-key-input-row .field { flex: 1; min-width: 0; }
+.ai-key-actions { display: flex; gap: 7px; margin-top: 12px; }
+.ai-key-actions .button.primary { flex: 1; }
+.ai-key-note { margin-top: 9px; color: #8fa1a8; font-size: 9px; line-height: 1.7; }
+.ai-key-note code { padding: 1px 4px; border-radius: 3px; background: #253746; color: #f0cf85; font: 9px Consolas, monospace; }
+#ai-key-message[data-kind="error"] { color: #e8a9a0; }
+#ai-key-message[data-kind="success"] { color: #9ed9b0; }
+@media (max-width: 640px) {
+  .welcome-side { width: 100%; justify-content: flex-start; }
+  .api-key-chip { order: 2; }
+}

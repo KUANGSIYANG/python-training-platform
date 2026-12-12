@@ -196,6 +196,43 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(service.DeepSeekError):
             service.solve_problem({"english_prompt": PROMPT, "solution_file": "../main.py"})
 
+    def test_generate_notebook_contract(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.dict(os.environ, {"PYSTEP_AI_DATA_DIR": directory,
+                                          "DEEPSEEK_API_KEY": "sk-test-only"}):
+            model_result = {"title": "列表与切片", "summary": "学会创建和切分列表。",
+                            "cells": [
+                                {"type": "markdown", "content": "# 列表与切片\n\n先看索引。"},
+                                {"type": "code", "content": "```python\nnums = [1, 2, 3]\nprint(nums[1:])\n```"},
+                                {"type": "markdown", "content": "## 练习\n\n<details><summary>答案</summary>完成。</details>"},
+                            ]}
+            with mock.patch.object(service, "_model_json", return_value=model_result) as model:
+                result = service.generate_notebook({
+                    "topic": "Python 列表与切片",
+                    "knowledge_points": ["列表创建", "索引与切片"],
+                    "notes": "面向初学者。",
+                    "source_items": [{"title": "List Slicing", "tags": ["列表"],
+                                      "summary": "切片", "preview": "nums[1:3]"}]})
+            self.assertEqual((result["title"], result["cell_count"]), ("列表与切片", 3))
+            self.assertTrue(result["filename"].endswith(".ipynb"))
+            notebook = result["notebook"]
+            self.assertEqual((notebook["nbformat"], notebook["nbformat_minor"]), (4, 5))
+            self.assertEqual([cell["cell_type"] for cell in notebook["cells"]],
+                             ["markdown", "code", "markdown"])
+            self.assertEqual("".join(notebook["cells"][1]["source"]),
+                             "nums = [1, 2, 3]\nprint(nums[1:])")
+            data = model.call_args.args[1]
+            self.assertEqual(data["topic"], "Python 列表与切片")
+            self.assertEqual(data["knowledge_points"], ["列表创建", "索引与切片"])
+            self.assertEqual(data["source_items"][0]["title"], "List Slicing")
+            with self.assertRaises(service.DeepSeekError):
+                service.generate_notebook({"topic": "空知识点", "knowledge_points": []})
+            with mock.patch.object(service, "_model_json", return_value={
+                    "title": "过长", "summary": "",
+                    "cells": [{"type": "markdown", "content": f"cell {i}"} for i in range(20)]}):
+                capped = service.generate_notebook({"topic": "过长", "knowledge_points": ["a"]})
+            self.assertLessEqual(capped["cell_count"], 16)
+
     def test_multifile_validation(self):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.dict(os.environ, {"PYSTEP_AI_DATA_DIR": directory,
@@ -375,6 +412,107 @@ class ApiTests(unittest.TestCase):
         finally:
             self.server.ai_slots.release()
             self.server.ai_slots.release()
+
+    def test_mybank_folder_move_and_ai_organize_endpoints(self):
+        record_id = service.save_solved({"english_prompt": "Two sum on array.",
+                                         "chinese_translation": "数组两数之和。",
+                                         "initial_code": "start", "answer_code": "answer",
+                                         "language": "python"})
+        status, bank = self.request("GET", "/api/mybank")
+        self.assertEqual((status, bank["total"]), (200, 1))
+        status, created = self.request("POST", "/api/mybank",
+                                       {"action": "create_folder", "name": "数组与哈希"})
+        self.assertEqual(status, 200)
+        folder_id = created["folder"]["id"]
+        status, moved = self.request("POST", "/api/mybank", {
+            "action": "move", "record_id": record_id, "folder_id": folder_id})
+        self.assertEqual(status, 200)
+        self.assertEqual(moved["bank"]["items"][0]["folder_id"], folder_id)
+        with mock.patch.object(service, "_model_json", return_value={
+                "folders": ["算法"],
+                "assignments": [{"id": record_id, "folder": "算法", "tags": ["哈希"],
+                                 "difficulty": "入门", "summary": "两数之和"}]}):
+            status, organized = self.request("POST", "/api/ai/organize", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(organized["organized"], 1)
+        self.assertTrue(any(folder["name"] == "算法" for folder in organized["bank"]["folders"]))
+
+    def test_notebook_endpoint_returns_ipynb_json(self):
+        with mock.patch.object(service, "_model_json", return_value={
+                "title": "字典基础", "summary": "学会使用字典。",
+                "cells": [{"type": "markdown", "content": "# 字典"},
+                          {"type": "code", "content": "d = {'a': 1}\nprint(d['a'])"}]}):
+            status, result = self.request("POST", "/api/ai/notebook", {
+                "topic": "Python 字典", "knowledge_points": ["创建", "访问"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["notebook"]["nbformat"], 4)
+        self.assertEqual(result["cell_count"], 2)
+        self.assertTrue(result["filename"].endswith(".ipynb"))
+
+    def test_key_update_and_open_folder_endpoints(self):
+        with mock.patch.object(service, "store_api_key") as store:
+            status, result = self.request("POST", "/api/ai/key", {"key": "sk-test-ui-only"})
+        self.assertEqual((status, result), (200, {"configured": True}))
+        store.assert_called_once_with("sk-test-ui-only")
+        self.assertEqual(self.request("POST", "/api/ai/key", {"key": ""})[0], 400)
+        with mock.patch("server.open_solved_folder", return_value="E:/test code/data/solved") as opener:
+            status, result = self.request("POST", "/api/mybank", {"action": "open_folder"})
+        self.assertEqual((status, result["path"]), (200, "E:/test code/data/solved"))
+        opener.assert_called_once()
+
+
+class BankTests(unittest.TestCase):
+    def test_folders_moves_ai_organization_and_record_safety(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.dict(os.environ, {"PYSTEP_AI_DATA_DIR": directory,
+                                          "DEEPSEEK_API_KEY": "sk-test-only"}):
+            ids = [service.save_solved({"english_prompt": prompt, "chinese_translation": "翻译",
+                                        "initial_code": "start", "answer_code": "answer",
+                                        "language": language})
+                   for prompt, language in [("Two sum on array.", "javascript"),
+                                            ("Write SQL for users.", "sql")]]
+            self.assertEqual(service.list_bank()["total"], 2)
+            folder = service.create_folder("数组与哈希")
+            service.move_record(ids[0], folder["id"])
+            moved = next(item for item in service.list_bank()["items"] if item["id"] == ids[0])
+            self.assertEqual(moved["folder_id"], folder["id"])
+            service.rename_folder(folder["id"], "数组")
+            self.assertTrue(any(item["name"] == "数组" for item in service.list_bank()["folders"]))
+            with mock.patch.object(service, "_model_json", return_value={
+                    "folders": ["Python 基础"],
+                    "assignments": [{"id": ids[1], "folder": "Python 基础",
+                                     "tags": ["SQL"], "difficulty": "基础",
+                                     "summary": "按条件查询用户"}]}):
+                result = service.organize_bank()
+            self.assertEqual((result["organized"], result["total"]), (1, 2))
+            organized = next(item for item in service.list_bank()["items"] if item["id"] == ids[1])
+            self.assertEqual((organized["tags"], organized["difficulty"]),
+                             (["SQL"], "基础"))
+            service.delete_folder(folder["id"])
+            bank = service.list_bank()
+            self.assertEqual(bank["total"], 2)
+            self.assertTrue(next(item for item in bank["items"] if item["id"] == ids[0])["folder_id"] == "unsorted")
+
+    def test_data_root_migrates_legacy_profile_without_deleting_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            legacy = base / "PyStep"
+            (legacy / "solved").mkdir(parents=True)
+            record = legacy / "solved" / ("a" * 64 + ".json")
+            record.write_text(json.dumps({"id": "a" * 64, "english_prompt": "Old prompt"}), encoding="utf-8")
+            key = legacy / "deepseek_key.bin"
+            key.write_bytes(b"encrypted-key")
+            project = base / "project-data"
+            with mock.patch.object(service, "PROJECT_DATA_DIR", project), \
+                 mock.patch.dict(os.environ, {"LOCALAPPDATA": str(base)}):
+                os.environ.pop("PYSTEP_AI_DATA_DIR", None)
+                root = service.data_root()
+                self.assertEqual(root, project)
+                self.assertTrue((project / "solved" / record.name).is_file())
+                self.assertEqual((project / "deepseek_key.bin").read_bytes(), b"encrypted-key")
+                self.assertTrue((project / service.MIGRATION_MARKER).is_file())
+                self.assertTrue(record.is_file())
+                self.assertEqual(service.data_root(), project)
 
 
 if __name__ == "__main__":

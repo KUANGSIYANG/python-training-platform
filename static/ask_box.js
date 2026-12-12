@@ -7,9 +7,83 @@
   const dock = $('#ask-dock'), panel = $('#ask-panel'), toggle = $('#ask-toggle'),
     close = $('#ask-close'), form = $('#ask-form'), input = $('#ask-input'),
     sendButton = $('#ask-send'), answer = $('#ask-answer'), status = $('#ask-status'),
-    includeContext = $('#ask-include-context');
+    includeContext = $('#ask-include-context'), resizer = $('#ask-resizer');
   if (!dock || !panel || !toggle || !form || !input || !sendButton || !answer) return;
   let busy = false;
+  const SIZE_KEY = 'pystep.askbox.v1';
+  const MIN_WIDTH = 280, MIN_HEIGHT = 220, MAX_WIDTH = 720;
+  let sizeDrag = null;
+
+  function clampSize(width, height) {
+    return {
+      width: Math.max(MIN_WIDTH, Math.min(Math.min(MAX_WIDTH, innerWidth - 24), width)),
+      height: Math.max(MIN_HEIGHT, Math.min(innerHeight - 120, height))
+    };
+  }
+  function saveSize(width, height) {
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify({width: Math.round(width), height: Math.round(height)})); } catch (_) { /* optional */ }
+  }
+  function applySize(width, height, remember = false) {
+    if (!resizer || innerWidth <= 640) return;
+    const size = clampSize(width, height);
+    panel.style.width = `${size.width}px`;
+    panel.style.height = `${size.height}px`;
+    panel.classList.add('is-resized');
+    resizer.setAttribute('aria-valuetext', `${Math.round(size.width)} × ${Math.round(size.height)}`);
+    if (remember) saveSize(size.width, size.height);
+  }
+  function resetSize() {
+    try { localStorage.removeItem(SIZE_KEY); } catch (_) { /* optional */ }
+    panel.style.width = '';
+    panel.style.height = '';
+    panel.classList.remove('is-resized');
+  }
+  function loadSize() {
+    if (!resizer || innerWidth <= 640) { resetSize(); return; }
+    try {
+      const saved = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+      if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
+        applySize(saved.width, saved.height);
+      }
+    } catch (_) { /* default size */ }
+  }
+  if (resizer) {
+    resizer.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      const rect = panel.getBoundingClientRect();
+      sizeDrag = {x: event.clientX, y: event.clientY, width: rect.width, height: rect.height};
+      resizer.setPointerCapture?.(event.pointerId);
+      document.body.classList.add('ask-resizing');
+      resizer.focus();
+      event.preventDefault();
+    });
+    resizer.addEventListener('pointermove', event => {
+      if (!sizeDrag) return;
+      applySize(sizeDrag.width + (event.clientX - sizeDrag.x), sizeDrag.height - (event.clientY - sizeDrag.y));
+    });
+    const finish = () => {
+      if (!sizeDrag) return;
+      sizeDrag = null;
+      document.body.classList.remove('ask-resizing');
+      if (panel.classList.contains('is-resized')) saveSize(panel.offsetWidth, panel.offsetHeight);
+    };
+    resizer.addEventListener('pointerup', finish);
+    resizer.addEventListener('pointercancel', finish);
+    resizer.addEventListener('lostpointercapture', finish);
+    resizer.addEventListener('dblclick', resetSize);
+    resizer.addEventListener('keydown', event => {
+      const rect = panel.getBoundingClientRect();
+      if (event.key === 'ArrowRight') { event.preventDefault(); applySize(rect.width + 20, rect.height, true); }
+      else if (event.key === 'ArrowLeft') { event.preventDefault(); applySize(rect.width - 20, rect.height, true); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); applySize(rect.width, rect.height + 20, true); }
+      else if (event.key === 'ArrowDown') { event.preventDefault(); applySize(rect.width, rect.height - 20, true); }
+      else if (event.key === 'Home') { event.preventDefault(); resetSize(); }
+    });
+    loadSize();
+    window.addEventListener('resize', () => {
+      if (innerWidth <= 640) resetSize();
+    }, {passive: true});
+  }
 
   function setStatus(message, kind = 'info') {
     if (!status) return;

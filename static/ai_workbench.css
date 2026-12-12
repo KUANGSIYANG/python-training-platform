@@ -6,7 +6,7 @@
 .ai-command-title span:last-child { max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a8a8a8; }
 .ai-command-select { min-width:125px; max-width:210px; height:29px; border:1px solid #444; border-radius:4px; background:#2c2c2c; color:#ddd; padding:0 7px; font-size:11px; }
 .ai-commandbar .button { flex:none; }
-.ai-grid { display:grid; grid-template-columns:minmax(330px,38%) minmax(430px,62%); min-height:calc(100vh - 117px); }
+.ai-grid { display:grid; grid-template-columns:minmax(330px,var(--ai-share,38%)) minmax(430px,1fr); min-height:calc(100vh - 117px); }
 .ai-problem-panel { background:#181818; border-right:1px solid #363636!important; border-radius:0; min-width:0; }
 .ai-problem-panel .panel-tabs { display:flex; overflow-x:auto; white-space:nowrap; padding:0 14px; gap:18px; border-top:1px solid #343434; }
 .ai-problem-panel .panel-tab { flex:none; font-size:12px; }
@@ -110,7 +110,7 @@
 .ai-editor-placeholder h2 { color:#c5c5c5; font-size:20px; margin-top:14px; }
 .ai-editor-placeholder p { margin-top:7px; font-size:12px; max-width:350px; }
 .ai-saved-answer { min-height:50vh; max-height:72vh; overflow:auto; padding:18px; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; color:#d4d4d4; font:13px/1.7 Consolas,monospace; }
-@media(max-width:1150px) { .ai-command-title span:last-child { display:none; } .ai-command-select { max-width:160px; } .ai-grid { grid-template-columns:minmax(300px,43%) minmax(390px,57%); } }
+@media(max-width:1150px) { .ai-command-title span:last-child { display:none; } .ai-command-select { max-width:160px; } .ai-grid { grid-template-columns:minmax(300px,var(--ai-share,43%)) minmax(390px,1fr); } }
 @media(max-width:900px) { .ai-grid { grid-template-columns:minmax(0,1fr); } .ai-problem-panel { border-right:0!important; border-bottom:1px solid #363636!important; } .ai-problem-content,.ai-setup { max-height:none; overflow:visible; } .ai-commandbar { flex-wrap:wrap; } .ai-command-title { width:100%; } .ai-editor-placeholder { min-height:270px; } }
 @media(max-width:640px) { .ai-workbench #main-content { padding-left:39px; } .ai-commandbar { padding:8px; gap:6px; } .ai-commandbar .button { font-size:10px; } .ai-command-select { min-width:calc(50% - 7px); max-width:none; flex:1; } .ai-problem-content,.ai-setup { padding:17px; } .ai-setup-pickers { grid-template-columns:1fr; } .ai-editor-actions .button.primary { margin-left:0; } .ai-editor-filebar { font-size:10px; } .ai-file-tab { padding:0 9px; } .ai-file-name { max-width:110px; } .ai-results-tabs small { display:none; } .ai-line-numbers { min-width:40px; width:40px; } .ai-code-editor { width:calc(100% - 40px); padding-right:9px; } .ai-highlight { left:40px; padding-right:9px; } }
 @media(prefers-reduced-motion:reduce) { .ai-verdict.ai-celebrate { animation:none; } }

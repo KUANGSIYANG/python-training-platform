@@ -1,0 +1,38 @@
+/* Knowledge point → Jupyter Notebook exporter. */
+.notebook-layout { display: grid; grid-template-columns: minmax(320px, .78fr) minmax(0, 1.22fr); gap: 16px; align-items: start; }
+.notebook-config, .notebook-preview { min-width: 0; padding: 16px; }
+.notebook-config label { display: block; margin: 13px 0 5px; color: #b9c7c5; font-size: 10px; }
+.notebook-config .field { width: 100%; }
+.notebook-points { min-height: 150px; resize: vertical; font: 11px/1.7 "Cascadia Code", Consolas, monospace; }
+.notebook-notes { min-height: 80px; resize: vertical; }
+.notebook-generate { width: 100%; margin-top: 14px; }
+.notebook-status { min-height: 18px; margin-top: 9px; color: #9fb0b3; font-size: 9px; line-height: 1.6; }
+.notebook-prompt { margin-top: 14px; padding-top: 11px; border-top: 1px solid #34464d; }
+.notebook-prompt summary { color: #b9a77e; font-size: 9px; cursor: pointer; }
+.notebook-prompt pre { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 10px; border: 1px solid #34464d; border-radius: 7px; color: #b8c7d3; background: #111d29; white-space: pre-wrap; font: 9px/1.65 "Cascadia Code", Consolas, monospace; }
+.notebook-prompt-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.notebook-empty { display: flex; min-height: 460px; flex-direction: column; align-items: center; justify-content: center; padding: 30px; border: 1px dashed #3d4e54; border-radius: 9px; color: #8fa1a8; text-align: center; }
+.notebook-empty span { color: #e3bc72; font-size: 40px; line-height: 1; margin-bottom: 12px; }
+.notebook-empty h3 { color: #e9d7ae; font-size: 15px; margin-bottom: 6px; }
+.notebook-empty p { max-width: 380px; font-size: 10px; line-height: 1.8; }
+.notebook-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #34464d; }
+.notebook-meta h2 { color: #f1e2bd; font-size: 19px; margin: 3px 0 5px; }
+.notebook-meta p { color: #aebdbc; font-size: 10px; line-height: 1.7; }
+.notebook-meta .button { flex: none; }
+.notebook-stats { display: flex; gap: 8px; flex-wrap: wrap; padding: 9px 0; color: #8fa1a8; font-size: 8px; }
+.notebook-stats span { padding: 2px 7px; border: 1px solid #3d4e54; border-radius: 6px; }
+.notebook-cells { display: flex; flex-direction: column; gap: 8px; max-height: 640px; overflow: auto; padding-right: 2px; }
+.notebook-cell { border: 1px solid #3d4e54; border-radius: 8px; overflow: hidden; background: #16232f; animation: bank-item-in .3s ease both; }
+.notebook-cell-head { display: flex; justify-content: space-between; padding: 5px 9px; color: #8fa1a8; background: #1d2e3c; font: 8px "Cascadia Code", Consolas, monospace; letter-spacing: .5px; }
+.notebook-cell.code .notebook-cell-head { color: #9ed9b0; }
+.notebook-cell pre { margin: 0; padding: 11px 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: #d4e2dc; font: 10px/1.7 "Cascadia Code", Consolas, monospace; }
+.notebook-cell.code pre { color: #cfe0d6; background: #111d29; }
+@media (max-width: 1000px) {
+  .notebook-layout { grid-template-columns: 1fr; }
+  .notebook-empty { min-height: 260px; }
+  .notebook-cells { max-height: 520px; }
+}
+@media (max-width: 640px) {
+  .notebook-meta { flex-direction: column; }
+  .notebook-meta .button { width: 100%; }
+}

@@ -93,6 +93,20 @@ def parse_json(text):
     return data
 
 
+def open_solved_folder():
+    """Open the local saved-problem folder in the operating system's file manager."""
+    from deepseek_service import data_root
+    folder = data_root() / "solved"
+    folder.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        os.startfile(str(folder))
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(["xdg-open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return str(folder)
+
+
 class LearningServer(ThreadingHTTPServer):
     daemon_threads = True
     # Windows interprets SO_REUSEADDR as "let another process share this port",
@@ -209,6 +223,13 @@ class Handler(BaseHTTPRequestHandler):
             from deepseek_service import list_solved
             self.reply(200, list_solved())
             return
+        if path == "/api/mybank":
+            from deepseek_service import DeepSeekError, list_bank
+            try:
+                self.reply(200, list_bank())
+            except DeepSeekError as exc:
+                self.fail(exc.status, str(exc))
+            return
         solved_match = re.fullmatch(r"/api/ai/solved/([0-9a-f]{64})", path)
         if solved_match:
             from deepseek_service import DeepSeekError, get_solved
@@ -268,7 +289,9 @@ class Handler(BaseHTTPRequestHandler):
         endpoint = urlsplit(self.path).path
         if endpoint not in {"/api/run", "/api/scratchpad", "/api/scratchpad/files",
                             "/api/demo/echo", "/api/ai/translate", "/api/ai/hint",
-                            "/api/ai/evaluate", "/api/ai/ask", "/api/ai/solve"}:
+                            "/api/ai/evaluate", "/api/ai/ask", "/api/ai/solve",
+                            "/api/ai/organize", "/api/ai/notebook", "/api/ai/key",
+                            "/api/mybank"}:
             self._discard_body()
             self.fail(404, "接口不存在。")
             return
@@ -303,8 +326,15 @@ class Handler(BaseHTTPRequestHandler):
         if endpoint == "/api/scratchpad/files":
             self.run_scratchpad_files(payload)
             return
+        if endpoint == "/api/mybank":
+            self.run_mybank(payload)
+            return
+        if endpoint == "/api/ai/key":
+            self.run_ai_key(payload)
+            return
         if endpoint in {"/api/ai/translate", "/api/ai/hint", "/api/ai/evaluate",
-                        "/api/ai/ask", "/api/ai/solve"}:
+                        "/api/ai/ask", "/api/ai/solve", "/api/ai/organize",
+                        "/api/ai/notebook"}:
             self.run_ai(endpoint, payload)
             return
         problem_id, code, mode = payload.get("problem_id"), payload.get("code"), payload.get("mode", "run")
@@ -477,11 +507,53 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.server.run_slots.release()
 
+    def run_mybank(self, payload):
+        """Manage folders for locally saved AI problems without deleting records."""
+        from deepseek_service import (DeepSeekError, create_folder, delete_folder,
+                                      list_bank, move_record, rename_folder)
+        action = payload.get("action")
+        try:
+            if action == "list":
+                result = list_bank()
+            elif action == "create_folder":
+                result = {"folder": create_folder(payload.get("name")), "bank": list_bank()}
+            elif action == "rename_folder":
+                result = {"folder": rename_folder(payload.get("id"), payload.get("name")), "bank": list_bank()}
+            elif action == "delete_folder":
+                result = {**delete_folder(payload.get("id")), "bank": list_bank()}
+            elif action == "move":
+                result = {**move_record(payload.get("record_id"), payload.get("folder_id")), "bank": list_bank()}
+            elif action == "open_folder":
+                result = {"path": open_solved_folder()}
+            else:
+                self.fail(400, "不支持的题库操作。")
+                return
+            self.reply(200, result)
+        except DeepSeekError as exc:
+            self.fail(exc.status, str(exc))
+        except OSError:
+            self.fail(500, "题库文件暂时无法写入，请检查 data 目录权限。")
+
+    def run_ai_key(self, payload):
+        """Store the learner's own DeepSeek key locally; never return it."""
+        from deepseek_service import DeepSeekError, store_api_key
+        key = payload.get("key")
+        if not isinstance(key, str) or not key.strip():
+            self.fail(400, "API 密钥不能为空。")
+            return
+        try:
+            store_api_key(key)
+            self.reply(200, {"configured": True})
+        except DeepSeekError as exc:
+            self.fail(exc.status, str(exc))
+        except OSError:
+            self.fail(500, "密钥无法写入 data 目录，请检查权限。")
+
     def run_ai(self, endpoint, payload):
         """Call DeepSeek for learner-supplied text; keep the key server-side."""
         from deepseek_service import (DeepSeekError, answer_question, evaluate_answer,
-                                      hint_for_problem, key_configured, solve_problem,
-                                      translate_problem)
+                                      generate_notebook, hint_for_problem, key_configured,
+                                      organize_bank, solve_problem, translate_problem)
         if not key_configured():
             self.fail(503, "DeepSeek 密钥尚未配置或无法读取。")
             return
@@ -493,7 +565,9 @@ class Handler(BaseHTTPRequestHandler):
                       "/api/ai/hint": hint_for_problem,
                       "/api/ai/evaluate": evaluate_answer,
                       "/api/ai/ask": answer_question,
-                      "/api/ai/solve": solve_problem}[endpoint]
+                      "/api/ai/solve": solve_problem,
+                      "/api/ai/organize": lambda data: organize_bank(data.get("record_ids")),
+                      "/api/ai/notebook": generate_notebook}[endpoint]
             self.reply(200, action(payload))
         except DeepSeekError as exc:
             self.fail(exc.status, str(exc))

@@ -3,6 +3,7 @@
   'use strict';
   const KEY = 'pystep.ai.workspace.v1';
   const OLD_KEY = 'pystep.bootdev.workspace.v1';
+  const PENDING_RECORD_KEY = 'pystep.open-ai-record';
   const $ = selector => document.querySelector(selector);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const text = (value, limit = 65536) => typeof value === 'string' ? value.slice(0, limit) : '';
@@ -78,13 +79,14 @@
       updatedAt:Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),label:text(raw.label,80)});
   }
   function loadState() {
-    const state = {version:1,activeId:null,drafts:[],oldMigrated:false,migrationCount:0};
+    const state = {version:1,activeId:null,drafts:[],oldMigrated:false,migrationCount:0,split:38};
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
       if (saved && saved.version === 1 && Array.isArray(saved.drafts)) {
-        state.drafts = saved.drafts.slice(0,50).map(sanitizeDraft).filter(Boolean);
+        state.drafts = saved.drafts.map(sanitizeDraft).filter(Boolean);
         state.activeId = typeof saved.activeId === 'string' ? saved.activeId : null;
         state.oldMigrated = saved.oldMigrated === true;
+        state.split = Math.max(28, Math.min(65, Number(saved.split) || 38));
       }
     } catch (_) { /* A damaged draft should not prevent opening the workspace. */ }
     if (!state.drafts.length) state.drafts.push(newDraft({}));
@@ -121,8 +123,7 @@
     catch (_) { showMessage('旧工作台草稿无法读取；原数据没有删除。','error'); return; }
     if (!old?.sessions || typeof old.sessions !== 'object') { showMessage('没有找到可导入的旧工作台草稿。','error'); return; }
     let count = 0;
-    for (const [key,entry] of Object.entries(old.sessions).slice(0,20)) {
-      if (state.drafts.length >= 50) break;
+    for (const [key,entry] of Object.entries(old.sessions)) {
       if (!entry || typeof entry.code !== 'string' || !entry.code.trim()) continue;
       const [rawLanguage,rawMode] = key.split(':');
       const language = validLanguage(rawLanguage);
@@ -131,7 +132,7 @@
         input:text(entry.input),expected:text(entry.expected),compare:entry.compare === true,setupSql:text(entry.setupSql)}));
       count++;
     }
-    if (!count && state.drafts.length >= 50) { showMessage('草稿已达 50 份上限，请删除不需要的草稿后再导入。','error'); return; }
+    if (!count) { showMessage('旧工作台没有可导入的草稿。','info'); return; }
     state.oldMigrated = true;
     state.migrationCount = count;
     save();render();
@@ -290,6 +291,33 @@
         : [['#ai-english-input',draft.englishPrompt],['#ai-original-input',draft.initialCode],['#ai-original-test',draft.initialTestCode]];
     for(const [selector,value] of rawFields) { const element=$(selector);if(element){if(element instanceof HTMLTextAreaElement)element.value=value;else element.textContent=value;} }
   }
+  async function openPendingRecord() {
+    let recordId = null;
+    try {
+      recordId = sessionStorage.getItem(PENDING_RECORD_KEY);
+      sessionStorage.removeItem(PENDING_RECORD_KEY);
+    } catch (_) { return; }
+    if (!recordId || !/^[0-9a-f]{64}$/.test(recordId)) return;
+    try {
+      solvedRecord = await api(`/api/ai/solved/${encodeURIComponent(recordId)}`);
+      diagnosticLine = null;
+      render();
+    } catch (error) {
+      showMessage(error.message, 'error');
+    }
+  }
+  function mountAiSplit() {
+    const grid = $('.ai-grid'), handle = $('#ai-split');
+    if (!grid || !handle || !window.PyStepSplit) return;
+    window.PyStepSplit.bind({
+      container: grid, handle, current: () => state.split, min: 28, max: 65,
+      onChange: value => {
+        state.split = Math.round(value);
+        grid.style.setProperty('--ai-share', `${state.split}%`);
+      },
+      onEnd: save
+    });
+  }
   function render() {
     editorResizeObserver?.disconnect();
     hideCompletions();
@@ -297,16 +325,18 @@
     const currentTitle = solvedRecord ? '已保存的 AI 评估记录' : title(draft);
     const draftOptions = state.drafts.map(d => `<option value="${esc(d.id)}" ${d.id===state.activeId?'selected':''}>${esc(title(d))}${d.savedId?' ✓':''}</option>`).join('');
     const recordOptions = solvedItems.map(item => `<option value="${esc(item.id)}">${esc(item.title || item.id)}</option>`).join('');
-    $('#main-content').innerHTML = `<nav class="activity-bar" aria-label="工作台导航"><a class="activity-brand" href="#ai" aria-label="AI 工作台">p</a><a class="activity-icon active" href="#ai" title="AI 题目工作台" aria-label="AI 题目工作台">◇</a><a class="activity-icon" href="#problems" title="原有题库" aria-label="原有题库">▤</a><a class="activity-icon" href="#home" title="原有学习总览" aria-label="原有学习总览">⌂</a></nav>
-      <div class="ai-commandbar"><div class="ai-command-title"><strong>AI 题目工作台</strong><span>›</span><span>${esc(currentTitle)}</span></div><select id="ai-draft-select" class="ai-command-select" aria-label="切换题目草稿">${draftOptions}</select><button class="button" id="ai-new">＋ 新建题目</button><button class="button" id="ai-delete" ${state.drafts.length===1?'disabled':''}>删除草稿</button>${legacyAvailable&&!state.oldMigrated?'<button class="button" id="ai-import-legacy">导入旧草稿</button>':''}<select id="ai-solved-select" class="ai-command-select" aria-label="已保存的 AI 评估记录"><option value="">已保存的答案（${solvedItems.length}）</option>${recordOptions}</select><button class="button" id="ai-open-solved" ${solvedItems.length?'':'disabled'}>查看</button><a class="button" href="#problems">原有题库</a></div>
-      <div class="ai-grid"><section class="panel ai-problem-panel"><div class="explorer-heading"><span>资源管理器 · 题目与提示</span><span>···</span></div><div class="explorer-folder">⌄ &nbsp;${esc(currentTitle)}</div>${solvedRecord?recordHtml(solvedRecord):problemHtml(draft)}</section>
-      <section class="ai-editor-column"><div class="ai-editor-panel">${editorHtml(draft)}</div><div class="ai-footer" id="ai-message" role="status" aria-live="polite">${state.migrationCount?`已导入 ${state.migrationCount} 份旧工作台代码草稿，旧数据仍保留。`:statusError?'无法检查 DeepSeek 配置，请检查本地服务。':configured===false?'DeepSeek 密钥尚未配置；本地运行仍可使用。':'草稿自动保存在浏览器；点击「提交 Submit」由 DeepSeek 审阅，通过后自动存入本地记录。'}</div></section></div>
+    $('#main-content').innerHTML = `<nav class="activity-bar" aria-label="工作台导航"><a class="activity-brand" href="#ai" aria-label="AI 工作台">p</a><a class="activity-icon active" href="#ai" title="AI 题目工作台" aria-label="AI 题目工作台">◇</a><a class="activity-icon" href="#problems" title="练习题库" aria-label="练习题库">▤</a><a class="activity-icon" href="#mybank" title="我的题库" aria-label="我的题库">▣</a><a class="activity-icon" href="#home" title="学习总览" aria-label="学习总览">⌂</a></nav>
+      <div class="ai-commandbar"><div class="ai-command-title"><strong>AI 题目工作台</strong><span>›</span><span>${esc(currentTitle)}</span></div><select id="ai-draft-select" class="ai-command-select" aria-label="切换题目草稿">${draftOptions}</select><button class="button" id="ai-new">＋ 新建题目</button><button class="button" id="ai-delete" ${state.drafts.length===1?'disabled':''}>删除草稿</button>${legacyAvailable&&!state.oldMigrated?'<button class="button" id="ai-import-legacy">导入旧草稿</button>':''}<select id="ai-solved-select" class="ai-command-select" aria-label="已保存的 AI 评估记录"><option value="">已保存的答案（${solvedItems.length}）</option>${recordOptions}</select><button class="button" id="ai-open-solved" ${solvedItems.length?'':'disabled'}>查看</button><a class="button" href="#mybank">我的题库</a><a class="button" href="#problems">原有题库</a></div>
+      <div class="ai-grid" style="--ai-share:${state.split}%"><section class="panel ai-problem-panel"><div class="explorer-heading"><span>资源管理器 · 题目与提示</span><span>···</span></div><div class="explorer-folder">⌄ &nbsp;${esc(currentTitle)}</div>${solvedRecord?recordHtml(solvedRecord):problemHtml(draft)}</section>
+      <section class="ai-editor-column"><div class="ai-editor-panel">${editorHtml(draft)}</div><div class="ai-footer" id="ai-message" role="status" aria-live="polite">${state.migrationCount?`已导入 ${state.migrationCount} 份旧工作台代码草稿，旧数据仍保留。`:statusError?'无法检查 DeepSeek 配置，请检查本地服务。':configured===false?'DeepSeek 密钥尚未配置；本地运行仍可使用。':'草稿自动保存在浏览器；点击「提交 Submit」由 DeepSeek 审阅，通过后自动存入本地记录。'}</div></section><div class="split-handle ai-split" id="ai-split" role="separator" aria-orientation="vertical" aria-label="拖动调整题目区与代码区宽度" aria-valuemin="28" aria-valuemax="65" aria-valuenow="${state.split}" tabindex="0"></div></div>
       <div class="workbench-statusbar"><span>⌘ PyStep AI 工作区</span><span>${configured===true?'DeepSeek 密钥已配置':statusError?'DeepSeek 状态未知':configured===false?'DeepSeek 尚未配置':'正在检查 DeepSeek 配置'} · ${esc(languages[draft.language])} · ${draft.files.length} 个文件</span></div>`;
     hydrateRawFields(draft);
     bind();
+    mountAiSplit();
     updateLines();
     if (!statusLoaded) void refreshStatus();
     if (!solvedLoaded && !solvedLoading) void refreshSolved();
+    void openPendingRecord();
   }
   function updateLines() {
     const editor = $('#ai-code-editor'), lines = $('#ai-line-numbers');
@@ -487,7 +517,7 @@
     $('#ai-code-editor')?.focus();
   }
   function bind() {
-    $('#ai-new').onclick = () => { capture(); if (state.drafts.length >= 50) { showMessage('最多保留 50 份草稿。请先备份并清理旧草稿。','error'); return; } const draft = newDraft({}); state.drafts.unshift(draft); state.activeId = draft.id; solvedRecord=null; tab='english';localResult=null;trace=[];diagnosticLine=null;save();render(); };
+    $('#ai-new').onclick = () => { capture(); const draft = newDraft({}); state.drafts.unshift(draft); state.activeId = draft.id; solvedRecord=null; tab='english';localResult=null;trace=[];diagnosticLine=null;save();render(); };
     $('#ai-delete').onclick = () => { if (state.drafts.length<=1) return;const draft=active();if (!window.confirm(`删除草稿“${title(draft)}”？已保存的正确答案不会删除。`)) return;state.drafts=state.drafts.filter(item=>item.id!==draft.id);state.activeId=state.drafts[0].id;solvedRecord=null;tab='english';localResult=null;trace=[];diagnosticLine=null;save();render(); };
     if ($('#ai-import-legacy')) $('#ai-import-legacy').onclick = importLegacy;
     $('#ai-draft-select').onchange = event => { capture();state.activeId=event.target.value;solvedRecord=null;tab='english';localResult=null;trace=[];diagnosticLine=null;save();render(); };
@@ -522,7 +552,7 @@
     if ($('#ai-solve')) $('#ai-solve').onclick = () => void solveProblem();
     if ($('#ai-submit')) $('#ai-submit').onclick = () => void evaluate();
     if ($('#ai-close-record')) $('#ai-close-record').onclick = () => { solvedRecord=null;render(); };
-    if ($('#ai-copy-record')) $('#ai-copy-record').onclick = () => { if(state.drafts.length>=50){showMessage('草稿已达上限。','error');return;}const record=solvedRecord;const language=validLanguage(record.language);const files=recordFiles(record);const draft=newDraft({englishPrompt:text(record.english_prompt,30000),initialCode:text(record.initial_code),initialTestCode:text(record.initial_test_code),answerCode:text(files[0]?.content??record.answer_code),files,activeFile:0,translation:text(record.chinese_translation,30000),language,mode:validMode(language,record.execution_mode),locked:true});state.drafts.unshift(draft);state.activeId=draft.id;solvedRecord=null;diagnosticLine=null;save();render(); };
+    if ($('#ai-copy-record')) $('#ai-copy-record').onclick = () => { const record=solvedRecord;const language=validLanguage(record.language);const files=recordFiles(record);const draft=newDraft({englishPrompt:text(record.english_prompt,30000),initialCode:text(record.initial_code),initialTestCode:text(record.initial_test_code),answerCode:text(files[0]?.content??record.answer_code),files,activeFile:0,translation:text(record.chinese_translation,30000),language,mode:validMode(language,record.execution_mode),locked:true});state.drafts.unshift(draft);state.activeId=draft.id;solvedRecord=null;diagnosticLine=null;save();render(); };
   }
   async function refreshStatus() {
     try { configured=(await api('/api/ai/status')).configured === true;statusError=false; }

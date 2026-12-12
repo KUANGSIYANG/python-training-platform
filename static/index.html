@@ -16,12 +16,22 @@
   <link rel="stylesheet" href="/static/play.css">
   <link rel="stylesheet" href="/static/catalog.css">
   <link rel="stylesheet" href="/static/dashboard.css">
+  <link rel="stylesheet" href="/static/mybank.css">
+  <link rel="stylesheet" href="/static/scratchpad.css">
+  <link rel="stylesheet" href="/static/notebook.css">
+  <link rel="stylesheet" href="/static/splitter.css">
+  <link rel="stylesheet" href="/static/ai_settings.css">
   <link rel="stylesheet" href="/static/motion.css">
   <script src="/static/adventure.js" defer></script>
   <script src="/static/syntax.js" defer></script>
   <script src="/static/play.js" defer></script>
   <script src="/static/easter.js" defer></script>
+  <script src="/static/splitter.js" defer></script>
+  <script src="/static/ai_settings.js" defer></script>
   <script src="/static/ai_workbench.js" defer></script>
+  <script src="/static/mybank.js" defer></script>
+  <script src="/static/scratchpad.js" defer></script>
+  <script src="/static/notebook.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/ask_box.js" defer></script>
   <script src="/static/motion.js" defer></script>
@@ -36,7 +46,10 @@
         <a href="#ai" data-nav="ai"><span class="nav-icon">⌘</span>AI 题目工作台</a>
         <a href="#home" data-nav="home"><span class="nav-icon">▦</span>学习总览</a>
         <a href="#problems" data-nav="problems"><span class="nav-icon">▤</span>练习题库 <span class="nav-count" id="nav-total">—</span></a>
+        <a href="#mybank" data-nav="mybank"><span class="nav-icon">▣</span>我的题库</a>
         <a href="#roadmap" data-nav="roadmap"><span class="nav-icon">⌁</span>学习路线</a>
+        <a href="#scratch" data-nav="scratch"><span class="nav-icon">✎</span>草稿本</a>
+        <a href="#notebook" data-nav="notebook"><span class="nav-icon">◫</span>知识点笔记</a>
         <details class="legacy-nav" id="legacy-nav">
           <summary>更多</summary>
           <div class="legacy-nav-links">
@@ -69,6 +82,7 @@
   </div>
   <div class="ask-dock" id="ask-dock">
     <section class="ask-panel" id="ask-panel" hidden aria-label="快捷提问">
+      <div class="ask-resizer" id="ask-resizer" role="button" tabindex="0" aria-label="拖动调整提问箱大小" title="拖动调整大小，双击恢复默认"></div>
       <header class="ask-header"><span class="ask-dot" aria-hidden="true"></span><strong>快捷提问</strong><span class="ask-model">DeepSeek</span><button type="button" class="ask-close" id="ask-close" aria-label="收起提问箱">×</button></header>
       <div class="ask-answer" id="ask-answer" hidden></div>
       <p class="ask-status" id="ask-status" role="status" aria-live="polite"></p>
@@ -100,6 +114,18 @@
     <div id="adventure-body"></div>
   </dialog>
   <dialog id="command-dialog" class="command-dialog" aria-labelledby="command-title"><div class="command-heading"><label id="command-title" for="command-search">搜索题目、章节与页面</label><button class="icon-button" data-action="close-palette" aria-label="关闭搜索">×</button></div><input id="command-search" class="field" type="search" placeholder="输入题号、知识点，或「限时训练」" autocomplete="off"><div id="command-results" class="command-results"></div><p class="muted command-help">↑ ↓ 选择 · Enter 打开 · Esc 关闭</p></dialog>
+  <dialog id="ai-key-dialog" class="guide-dialog ai-key-dialog" aria-labelledby="ai-key-heading">
+    <button class="dialog-close icon-button" id="ai-key-close" aria-label="关闭密钥设置">×</button>
+    <div class="eyebrow">DEEPSEEK API</div>
+    <h2 id="ai-key-heading">配置自己的密钥</h2>
+    <p class="muted">当前默认密钥已经可用。粘贴自己的 API Key 会覆盖本机加密文件；明文密钥不会写入浏览器 localStorage，也不会进入 Git。</p>
+    <div class="ai-key-state" id="ai-key-state"><span class="ai-key-dot"></span><span id="ai-key-state-text">正在检查…</span></div>
+    <label for="ai-key-input">新的 API Key</label>
+    <div class="ai-key-input-row"><input id="ai-key-input" class="field" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..."><button type="button" class="button small" id="ai-key-reveal" aria-label="显示密钥">显示</button></div>
+    <div class="ai-key-actions"><button class="button primary" id="ai-key-save">保存到本机</button><button class="button" id="ai-key-cancel">取消</button></div>
+    <p class="ai-key-note" id="ai-key-message" role="status"></p>
+    <p class="ai-key-note">保存位置：项目 <code>data/deepseek_key.bin</code>，使用 Windows DPAPI 加密。当前默认密钥或环境变量 <code>DEEPSEEK_API_KEY</code> 仍可继续使用。</p>
+  </dialog>
   <input id="import-file" type="file" accept="application/json,.json" hidden>
 </body>
 </html>
