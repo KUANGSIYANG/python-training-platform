@@ -219,6 +219,25 @@ def main():
             assert ask_requests[-1]['question'] == '这里为什么用 f-string？'
             assert ask_requests[-1]['context']['code'].startswith('def solve')
             assert ask_requests[-1]['context']['file'] == 'main.py'
+            expect(page.locator('#ask-history-count')).to_have_text('1')
+            page.locator('#ask-context-scope').select_option('prompt')
+            page.locator('#ask-input').fill('只带题目上下文')
+            page.locator('#ask-send').click()
+            expect(page.locator('#ask-answer')).to_be_visible()
+            assert 'code' not in ask_requests[-1].get('context', {})
+            assert ask_requests[-1]['context']['title']
+            page.locator('#ask-include-context').uncheck()
+            page.locator('#ask-input').fill('完全不带上下文')
+            page.locator('#ask-send').click()
+            expect(page.locator('#ask-answer')).to_be_visible()
+            assert 'context' not in ask_requests[-1]
+            expect(page.locator('#ask-history-count')).to_have_text('3')
+            page.locator('#ask-history-toggle').click()
+            expect(page.locator('#ask-history-panel')).to_be_visible()
+            expect(page.locator('.ask-history-item')).to_have_count(3)
+            page.locator('.ask-history-load').first.click()
+            expect(page.locator('#ask-history-panel')).to_be_hidden()
+            expect(page.locator('#ask-input')).to_have_value('完全不带上下文')
             page.locator('#ask-close').click()
             expect(page.locator('#ask-panel')).to_be_hidden()
             page.locator('#ai-solved-select').select_option(mock_record_id)
