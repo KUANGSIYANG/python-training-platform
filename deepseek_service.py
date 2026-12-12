@@ -387,7 +387,7 @@ TEST_FILES = {"python": "main_test.py", "javascript": "main_test.js",
 
 ASK_RULES = """任务：回答学生关于编程学习的问题。
 要求：先给结论，再给必要的原因或步骤；需要示例时给最小可运行代码；不超过 500 个汉字；不要编造运行结果；问题信息不足时先指出还需要什么。
-context 是当前页面可参考的题目或代码，仅在相关时使用。
+context 是当前页面可参考的题目或代码，仅在相关时使用。conversation 是最近几轮连续提问，理解追问时使用它，不要机械复述整段历史。
 格式：{"answer":"中文回答"}"""
 
 
@@ -504,12 +504,36 @@ def _ask_context(value) -> dict:
     return context
 
 
+def _conversation(value) -> list[dict]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise DeepSeekError("conversation 必须是消息数组。", 400)
+    messages, total = [], 0
+    for item in value[-12:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str) or not content.strip():
+            continue
+        content = content.strip()[:4000]
+        total += len(content)
+        if total > 12000:
+            break
+        messages.append({"role": role, "content": content})
+    return messages
+
+
 def answer_question(payload: dict) -> dict:
     question = _text(payload.get("question"), "问题", max_chars=4000)
     context = _ask_context(payload.get("context"))
+    conversation = _conversation(payload.get("conversation"))
     data = {"question": question}
     if context:
         data["context"] = context
+    if conversation:
+        data["conversation"] = conversation
     result = _model_json(_system(ASK_RULES), data, max_tokens=1024)
     return {"answer": _required_text(result.get("answer"), "回答", max_chars=4000)}
 

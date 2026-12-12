@@ -14,13 +14,16 @@
     includeContext = $('#ask-include-context'), contextScope = $('#ask-context-scope'),
     resizer = $('#ask-resizer'), historyToggle = $('#ask-history-toggle'),
     historyCount = $('#ask-history-count'), historyPanel = $('#ask-history-panel'),
-    historyList = $('#ask-history-list'), historyClear = $('#ask-history-clear');
+    historyList = $('#ask-history-list'), historyClear = $('#ask-history-clear'),
+    newChat = $('#ask-new');
   if (!dock || !panel || !toggle || !form || !input || !sendButton || !answer) return;
   let busy = false;
   let sizeDrag = null;
   let includeCtx = true;
   let scopeValue = 'all';
   let history = [];
+  let conversation = [];
+  let pending = null;
 
   function setStatus(message, kind = 'info') {
     if (!status) return;
@@ -47,6 +50,26 @@
         return `<p>${lines.map(inline).join('<br>')}</p>`;
       }).join('');
     }).join('');
+  }
+  function renderConversation() {
+    if (!answer) return;
+    const parts = conversation.map(turn => `<div class="ask-turn user"><span class="ask-role">你</span><div class="ask-bubble ask-question">${esc(turn.question)}</div></div><div class="ask-turn assistant"><span class="ask-role">DeepSeek</span><div class="ask-bubble ask-markdown">${renderMarkdown(turn.answer)}</div></div>`);
+    if (pending) {
+      parts.push(`<div class="ask-turn user"><span class="ask-role">你</span><div class="ask-bubble ask-question">${esc(pending.question)}</div></div><div class="ask-turn assistant"><span class="ask-role">DeepSeek</span><div class="ask-bubble ask-thinking">正在思考…</div></div>`);
+    }
+    answer.innerHTML = parts.join('');
+    answer.hidden = !parts.length;
+    if (parts.length) answer.scrollTop = answer.scrollHeight;
+  }
+  function newConversation() {
+    conversation = [];
+    pending = null;
+    answer.innerHTML = '';
+    answer.hidden = true;
+    input.value = '';
+    setHistoryOpen(false);
+    setStatus('已开始新对话。');
+    input.focus();
   }
   function collectContext() {
     const context = {};
@@ -121,18 +144,19 @@
     if (open) {
       renderHistory();
       answer.hidden = true;
-    } else if (answer.innerHTML) {
-      answer.hidden = false;
+    } else {
+      answer.hidden = !(conversation.length || pending);
     }
   }
   function loadHistoryItem(id) {
     const item = history.find(entry => entry.id === id);
     if (!item) return;
-    input.value = item.question;
-    answer.innerHTML = renderMarkdown(item.answer);
-    answer.hidden = false;
+    conversation = [{question: item.question, answer: item.answer}];
+    pending = null;
+    renderConversation();
     setHistoryOpen(false);
-    setStatus('已加载历史对话，可以编辑问题后重新提问。');
+    input.value = '';
+    setStatus('已加载历史对话，可以继续追问。');
     input.focus();
   }
   function deleteHistoryItem(id) {
@@ -172,6 +196,7 @@
     if (!open) setHistoryOpen(false);
     if (open) setTimeout(() => input.focus(), 30);
   }
+  if (newChat) newChat.onclick = newConversation;
   async function ask() {
     const question = input.value.trim();
     if (!question || busy) return;
@@ -184,6 +209,15 @@
       const context = scopedContext(collectContext(), scopeValue);
       if (Object.keys(context).length) payload.context = context;
     }
+    const prior = conversation.slice(-6).flatMap(turn => [
+      {role: 'user', content: turn.question.slice(0, 4000)},
+      {role: 'assistant', content: turn.answer.slice(0, 4000)}
+    ]);
+    if (prior.length) payload.conversation = prior;
+    pending = {question};
+    renderConversation();
+    setHistoryOpen(false);
+    input.value = '';
     try {
       const response = await fetch('/api/ai/ask', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -192,15 +226,16 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error?.message || `请求失败（HTTP ${response.status}）。`);
       const answerText = data.answer || '';
-      answer.innerHTML = renderMarkdown(answerText);
-      answer.hidden = false;
-      answer.scrollTop = 0;
-      setHistoryOpen(false);
+      conversation.push({question, answer: answerText});
+      pending = null;
+      renderConversation();
       addHistory(question, answerText, scope);
-      input.value = '';
       setStatus(scope === 'none' ? '回答完成（未附带上下文）。' : `回答完成（附带 ${scopeLabel(scope)}）。`);
       window.dispatchEvent(new CustomEvent('pystep:play-event', {detail: {kind: 'ask'}}));
     } catch (error) {
+      pending = null;
+      renderConversation();
+      input.value = question;
       setStatus(error.message || '提问失败，请稍后重试。', 'error');
     } finally {
       busy = false;

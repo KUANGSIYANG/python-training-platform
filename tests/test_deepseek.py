@@ -196,6 +196,28 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(service.DeepSeekError):
             service.solve_problem({"english_prompt": PROMPT, "solution_file": "../main.py"})
 
+    def test_ask_with_conversation_contract(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.dict(os.environ, {"PYSTEP_AI_DATA_DIR": directory,
+                                          "DEEPSEEK_API_KEY": "sk-test-only"}):
+            with mock.patch.object(service, "_model_json", return_value={"answer": "可以继续追问。"}) as model:
+                result = service.answer_question({
+                    "question": "那负索引呢？",
+                    "conversation": [
+                        {"role": "user", "content": "切片为什么安全？"},
+                        {"role": "assistant", "content": "切片会截断到边界。"},
+                        {"role": "ignored", "content": "不应发送"},
+                    ]})
+            self.assertEqual(result["answer"], "可以继续追问。")
+            data = model.call_args.args[1]
+            self.assertEqual(data["question"], "那负索引呢？")
+            self.assertEqual(data["conversation"], [
+                {"role": "user", "content": "切片为什么安全？"},
+                {"role": "assistant", "content": "切片会截断到边界。"},
+            ])
+            with self.assertRaises(service.DeepSeekError):
+                service.answer_question({"question": "x", "conversation": "invalid"})
+
     def test_generate_notebook_contract(self):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.dict(os.environ, {"PYSTEP_AI_DATA_DIR": directory,
