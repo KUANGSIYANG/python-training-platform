@@ -181,6 +181,7 @@
       catch (_) { setStatus('复制失败，请手动选择代码。', 'error'); }
     };
     const layout = $('.scratch-layout'), split = $('#scratch-split');
+    window.PyStepCodeGuard?.attachWithToggle($('#scratch-code'), $('.scratch-foot'));
     if (layout && split && window.PyStepSplit) window.PyStepSplit.bind({
       container: layout, handle: split, current: () => state.split, min: 40, max: 72,
       onChange: value => {

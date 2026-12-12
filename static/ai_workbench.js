@@ -553,6 +553,7 @@
     if ($('#ai-submit')) $('#ai-submit').onclick = () => void evaluate();
     if ($('#ai-close-record')) $('#ai-close-record').onclick = () => { solvedRecord=null;render(); };
     if ($('#ai-copy-record')) $('#ai-copy-record').onclick = () => { const record=solvedRecord;const language=validLanguage(record.language);const files=recordFiles(record);const draft=newDraft({englishPrompt:text(record.english_prompt,30000),initialCode:text(record.initial_code),initialTestCode:text(record.initial_test_code),answerCode:text(files[0]?.content??record.answer_code),files,activeFile:0,translation:text(record.chinese_translation,30000),language,mode:validMode(language,record.execution_mode),locked:true});state.drafts.unshift(draft);state.activeId=draft.id;solvedRecord=null;diagnosticLine=null;save();render(); };
+    window.PyStepCodeGuard?.attachWithToggle($('#ai-code-editor'), $('.ai-editor-actions'));
   }
   async function refreshStatus() {
     try { configured=(await api('/api/ai/status')).configured === true;statusError=false; }

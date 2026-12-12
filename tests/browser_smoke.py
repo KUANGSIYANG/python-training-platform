@@ -391,6 +391,13 @@ def main():
 
             navigate('problem/1', '#code-editor')
             expect(page.locator('#code-editor')).to_have_value(server.problem_map[1]['solution'])
+            page.locator('#code-editor').fill('answer = "中文"\n')
+            assert '中文' not in page.locator('#code-editor').input_value()
+            page.locator('.editor-tools .code-english-toggle input').uncheck()
+            page.locator('#code-editor').fill('answer = "中文"\n')
+            assert '中文' in page.locator('#code-editor').input_value()
+            page.locator('.editor-tools .code-english-toggle input').check()
+            page.locator('#code-editor').fill(server.problem_map[1]['solution'])
             page.locator('#toolbar-ask').click() if page.locator('#ask-panel').is_hidden() else None
             expect(page.locator('#ask-panel')).to_be_visible()
             page.locator('#ask-close').click()

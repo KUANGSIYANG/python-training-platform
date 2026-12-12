@@ -1,0 +1,12 @@
+/* Default English-only guard for code editors. */
+.code-english-toggle {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+  color: #8fa1a8; font: 9px "Segoe UI", "Microsoft YaHei", sans-serif;
+  white-space: nowrap; cursor: pointer; user-select: none;
+}
+.code-english-toggle input { width: 12px; height: 12px; margin: 0; accent-color: #c6974d; }
+.code-english-toggle:hover { color: #e3bc72; }
+.workbench .editor-tools .code-english-toggle,
+.ai-editor-actions .code-english-toggle { margin-left: 0; }
+.ai-editor-actions .code-english-toggle { padding: 0 3px; }
+.scratch-foot .code-english-toggle { margin-left: 0; }

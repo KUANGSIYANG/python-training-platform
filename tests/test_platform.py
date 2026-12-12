@@ -349,6 +349,8 @@ class ApiTests(unittest.TestCase):
                                    ("/static/splitter.js", "text/javascript"),
                                    ("/static/ai_settings.css", "text/css"),
                                    ("/static/ai_settings.js", "text/javascript"),
+                                   ("/static/code_guard.css", "text/css"),
+                                   ("/static/code_guard.js", "text/javascript"),
                                    ("/static/motion.css", "text/css"),
                                    ("/static/motion.js", "text/javascript"),
                                    ("/static/adventure_emblem.svg", "image/svg+xml"),

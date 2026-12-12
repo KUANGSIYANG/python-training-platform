@@ -534,6 +534,7 @@
       onEnd: save
     });
     applyEditorSettings();
+    window.PyStepCodeGuard?.attachWithToggle($('#code-editor'), $('.editor-tools'));
   }
   function applyEditorSettings() {
     document.body.style.setProperty('--editor-font',`${progress.settings.fontSize}px`); document.body.style.setProperty('--editor-line',`${Math.round(progress.settings.fontSize*1.7)}px`); document.body.style.setProperty('--problem-share',`${progress.settings.split}%`);
